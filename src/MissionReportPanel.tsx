@@ -1,39 +1,26 @@
-import { createMissionReport, missionCsv } from './missionReport'
+import { downloadMissionReport } from './missionReport'
 import type { MissionReportInput } from './missionReport'
-
-function downloadReport(content: string, mime: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: mime }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 
 export default function MissionReportPanel({ data }: { data: MissionReportInput }) {
   const seconds = Math.floor(data.missionSeconds ?? 0)
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-  function save(format: 'csv' | 'json') {
-    const now = new Date().toISOString()
-    const report = createMissionReport(data, now)
-    const filename = `robofish-mission-${now.replace(/[:.]/g, '-')}.${format}`
-    if (format === 'csv') downloadReport('\uFEFF' + missionCsv(report), 'text/csv;charset=utf-8', filename)
-    else downloadReport(JSON.stringify(report, null, 2), 'application/json', filename)
-  }
-  return <section className="panel report-panel">
-    <div className="panel-head"><h2>Mission report</h2><span className="sensor-state">Session</span></div>
+  const samples = data.missionLog?.samples.length ?? 0
+  const collected = data.collection?.collected.length ?? 0
+  const canExport = samples > 0
+  return <section className="panel report-panel" id="mission-report">
+    <div className="panel-head"><h2>Mission data</h2><span className="sensor-state">{data.running ? 'Recording' : samples ? 'Recorded' : 'Standby'}</span></div>
     <div className="control-body">
       <div className="report-stats">
         <div><span>Active time</span><strong>{time}</strong></div>
         <div><span>Distance travelled</span><strong>{(data.missionDistance ?? 0).toFixed(1)} m</strong></div>
+        <div><span>Sensor samples</span><strong>{samples}</strong></div>
+        <div><span>Waste collected</span><strong>{collected} / {data.total}</strong></div>
       </div>
       <div className="report-actions">
-        <button className="vision-reset" onClick={() => save('csv')}>Download CSV</button>
-        <button className="vision-reset" onClick={() => save('json')}>Download JSON</button>
+        <button className="vision-reset" disabled={!canExport} onClick={() => downloadMissionReport(data,'csv')}>Export CSV</button>
+        <button className="vision-reset" disabled={!canExport} onClick={() => downloadMissionReport(data,'json')}>Export JSON</button>
       </div>
-      <p className="hint">Current session results. JSON includes collected items and recent sensor samples.</p>
+      <p className="hint">Full active mission history, simulated sensor readings and individual pickups. Export before resetting or reloading.</p>
     </div>
   </section>
 }

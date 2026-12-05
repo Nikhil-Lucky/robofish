@@ -11,12 +11,14 @@ import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from
 import type { NavigationSnapshot } from './navigation'
 import { appendWaterSample, sampleWater } from './waterQuality'
 import type { WaterSample } from './waterQuality'
+import { MissionLog } from './missionLog'
+import type { MissionLogSnapshot, PickupEvent } from './missionLog'
 import { isFresh } from './visionNavigation'
 import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNavigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot }
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
@@ -298,7 +300,7 @@ export function createOcean(
     jaws.forEach((jaw,i)=>{jaw.position.x=(i===0?-1:1)*(progress<.45?.22:.10)})
     if(progress>=.45){g.position.copy(armTip);g.scale.setScalar(Math.max(.05,1-(progress-.45)/.55))}
     arm.visible = !finished
-    if (finished) {g.visible=false;navigator.recordCollection(finished);reportClock=1}
+    if (finished) {g.visible=false;navigator.recordCollection(finished);reportClock=1;return finished}
   }
 
   const updateMarine = createMarineLife(scene, rocks, rand)
@@ -325,6 +327,7 @@ export function createOcean(
     const g = litterMeshes[item.id]
     if (Math.hypot(item.x-fish.position.x,item.z-fish.position.z)>3.25 || fish.position.distanceTo(g.position)>4.8 || !segmentSafe(fish.position,item,sensorRocks)) return false
     if (!collector.begin(item)) return false
+    pickupSource = read().mode === 'auto' ? (navigator.snapshot(fish.position, fish.rotation.y).targetSource === 'YOLO' ? 'YOLO' : 'Simulated sensor') : 'Manual'
     pickupOrigin.copy(g.position); reportClock=1; return true
   }
   function manualPickup() {
@@ -372,6 +375,9 @@ export function createOcean(
   let waterElapsed = 0
   let missionSeconds = 0
   let missionDistance = 0
+  const missionLog = new MissionLog()
+  let pickupSource: PickupEvent['source'] = 'Manual'
+  let wasRunning = false
   let lastCollectRequest = 0
   let lastMode: OceanSettings['mode'] | undefined
   const target = new THREE.Vector3()
@@ -487,6 +493,8 @@ export function createOcean(
       waterElapsed = 0
       missionSeconds = 0
       missionDistance = 0
+      missionLog.reset()
+      wasRunning = false
       lastCollectRequest = s.collectRequest
       lastMode = undefined
     }
@@ -505,13 +513,14 @@ export function createOcean(
     let speed = 0
     let nextBlocked = false
     let turning = false
+    let stored: (typeof debris)[number] | undefined
 
     if (s.collectRequest !== lastCollectRequest) {
       lastCollectRequest = s.collectRequest
       if(s.running && s.mode==='manual' && !collector.active) manualPickup()
     }
     if (collector.active) {
-      if(s.running) animateCollection(dt)
+      if(s.running) stored = animateCollection(dt)
     } else if (s.running && s.mode === 'auto') {
       proposed.copy(fish.position)
       if (Math.abs(fish.position.y - CRUISE_Y) > .001) {
@@ -568,6 +577,17 @@ export function createOcean(
       missionDistance += previousPosition.distanceTo(fish.position)
     }
 
+    if (stored) missionLog.pickup({ id: stored.id, category: stored.label, seconds: Number(missionSeconds.toFixed(2)), x: stored.x, z: stored.z, depth: NAV_DEPTH - (seabedHeight(stored.x, stored.z) + .28), source: pickupSource })
+    // Sample only while a mission is active; keep a final snapshot on pause.
+    if ((s.running || wasRunning) && (missionLog.due(missionSeconds) || stored || wasRunning !== s.running)) {
+      const nav = navigator.snapshot(fish.position, fish.rotation.y)
+      const count = collector.snapshot().collected.length
+      const sample = sampleWater({ x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: missionSeconds })
+      missionLog.record({ ...sample, seconds: Number(missionSeconds.toFixed(3)), distanceM: missionDistance, speedMps: speed, clearanceM: Math.max(0, clearance(fish.position)), visibilityPercent: s.visibility, headingDeg: ((fish.rotation.y * 180 / Math.PI) % 360 + 360) % 360, blocked, safetyStops: stops, routePlans: nav.plans, located: nav.discovered.length, collected: count, remaining: sceneCounts.waste - count, mode: s.mode, navigationMode: s.visionNavigation ? 'yolo-assisted' : 'sensor-guided' }, Boolean(stored) || !s.running || !wasRunning)
+      if (wasRunning !== s.running || stored) reportClock = 1
+    }
+    wasRunning = s.running
+
     waterElapsed += dt
     waterClock += dt
     if (waterClock >= 1) {
@@ -589,6 +609,7 @@ export function createOcean(
         waterSamples,
         missionSeconds,
         missionDistance,
+        missionLog: missionLog.snapshot(),
       })
     }
 

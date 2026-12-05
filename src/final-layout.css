@@ -26,3 +26,9 @@
   .final-support .panel-head,.hero-side .panel-head {min-height:49px;padding:12px 13px;}
   .hero-side .vision-frames.is-compare {grid-template-columns:minmax(0,1fr);}
 }
+
+.mission-intro {display:flex;align-items:center;justify-content:space-between;gap:14px;}
+.mission-export {display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:10px 16px;background:#76ddcd;color:#092d32;border:1px solid #76ddcd;border-radius:9px;font-size:13px;font-weight:700;white-space:nowrap;}
+.mission-export svg {width:19px;height:19px;flex:none;}
+.mission-export:disabled,.report-actions button:disabled {opacity:.45;cursor:not-allowed;}
+@media(max-width:520px){.mission-intro{align-items:stretch;flex-direction:column;gap:12px;}.mission-export{align-self:flex-start;}}

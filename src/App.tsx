@@ -14,6 +14,8 @@ import './mission-layout.css'
 import type { VisionFrame, VisionEvidence } from './visionNavigation'
 import './vision-navigation.css'
 import MissionReportPanel from './MissionReportPanel'
+import { downloadMissionReport } from './missionReport'
+import type { MissionReportInput } from './missionReport'
 import './final-layout.css'
 
 const StableWaterQualityPanel = memo(WaterQualityPanel)
@@ -182,6 +184,7 @@ function App() {
     setCameraEnabled(true)
     setVision(defaultVision)
     setCameraView('enhanced')
+    setTelemetry(initial)
     setReset((n) => n + 1)
   }
 
@@ -219,6 +222,14 @@ function App() {
         : mode === 'auto'
           ? telemetry.navigation?.status || 'Searching'
           : 'Preset cruise'
+  const reportData: MissionReportInput = {
+    total: sceneCounts.waste, running, mode, visionNavigation, visibility, status,
+    missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
+    depth: telemetry.depth, speed: telemetry.speed, clearance: telemetry.clearance,
+    stops: telemetry.stops, navigation: telemetry.navigation, collection: telemetry.collection,
+    waterSamples: telemetry.waterSamples, missionLog: telemetry.missionLog,
+  }
+  const hasMissionData = Boolean(telemetry.missionLog?.samples.length)
 
   return (
     <div className="app-shell">
@@ -237,9 +248,13 @@ function App() {
       </header>
 
       <main>
-        <section className="intro">
-          <h1>Mission Control</h1>
-          <p>Autonomous underwater waste detection and collection</p>
+        <section className="intro mission-intro">
+          <div><h1>Mission Control</h1>
+          <p>Autonomous underwater waste detection and collection</p></div>
+          <button className="mission-export" disabled={!hasMissionData} onClick={() => downloadMissionReport(reportData, 'csv')} title={hasMissionData ? 'Download complete mission CSV' : 'Start the simulation to record mission data'}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
+            Export data
+          </button>
         </section>
 
         <section className="metrics" aria-label="Simulation telemetry">
@@ -387,12 +402,7 @@ function App() {
                 <p className="hint">Simulated proximity and collision checks.</p>
               </div>
             </section>
-            <MissionReportPanel data={{
-              total: sceneCounts.waste, running, mode, visionNavigation, visibility, status,
-              missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
-              depth: telemetry.depth, stops: telemetry.stops, navigation: telemetry.navigation,
-              collection: telemetry.collection, waterSamples: telemetry.waterSamples,
-            }} />
+            <MissionReportPanel data={reportData} />
             </div>
             <div className="support-column">
             <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />

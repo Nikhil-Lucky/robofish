@@ -1,6 +1,7 @@
 import type { CollectionSnapshot } from './collection'
 import type { NavigationSnapshot } from './navigation'
 import type { WaterSample } from './waterQuality'
+import type { MissionLogSnapshot } from './missionLog'
 
 export type MissionReportInput = {
   total: number
@@ -12,10 +13,13 @@ export type MissionReportInput = {
   missionSeconds?: number
   missionDistance?: number
   depth: number
+  speed?: number
+  clearance?: number | null
   stops: number
   navigation?: NavigationSnapshot
   collection?: CollectionSnapshot
   waterSamples?: readonly WaterSample[]
+  missionLog?: MissionLogSnapshot
 }
 const rounded = (n: number) => Math.round(n * 100) / 100
 export function createMissionReport(input: MissionReportInput, exportedAt: string) {
@@ -24,67 +28,71 @@ export function createMissionReport(input: MissionReportInput, exportedAt: strin
   for (const item of items) categories[item.label] = (categories[item.label] ?? 0) + 1
   const collected = items.length
   const remaining = Math.max(0, input.total - collected)
-  const samples = input.waterSamples ?? []
+  const samples = input.missionLog?.samples ?? []
+  const pickups = input.missionLog?.pickups ?? []
+  const eventById = new Map(pickups.map(p => [p.id, p]))
+  const latest = input.waterSamples?.at(-1) ?? samples.at(-1) ?? null
   return {
-    project: 'RoboFish',
-    schemaVersion: 1,
-    exportedAt,
-    environment: 'Software simulation',
-    mode: input.mode,
+    project: 'RoboFish', schemaVersion: 2, exportedAt,
+    environment: 'Software simulation', mode: input.mode,
     navigationMode: input.visionNavigation ? 'YOLO assisted with simulated sensor fallback' : 'Simulated sensor guided',
-    status: input.status,
-    running: input.running,
+    status: input.status, running: input.running,
     activeSimulationSeconds: rounded(input.missionSeconds ?? 0),
     distanceTravelledM: rounded(input.missionDistance ?? 0),
-    depthM: rounded(input.depth),
-    visibilityPercent: input.visibility,
-    safetyStops: input.stops,
+    depthM: rounded(input.depth), speedMps: rounded(input.speed ?? 0),
+    clearanceM: input.clearance == null ? null : rounded(input.clearance),
+    visibilityPercent: input.visibility, safetyStops: input.stops,
     routePlans: input.navigation?.plans ?? 0,
     locatedByAutonomousNavigation: input.navigation?.discovered.length ?? 0,
-    totalWaste: input.total,
-    collected,
-    remaining,
+    totalWaste: input.total, collected, remaining,
     cleanedPercent: input.total > 0 ? rounded(100 * collected / input.total) : 0,
     collectionByCategory: categories,
-    collectedItems: items.map(item => ({ id: item.id, category: item.label, xM: item.x, zM: item.z })),
+    collectedItems: items.map(item => ({ id: item.id, category: item.label, xM: item.x, zM: item.z, collectedAtSeconds: eventById.get(item.id)?.seconds ?? null, source: eventById.get(item.id)?.source ?? 'Not recorded', itemDepthM: eventById.has(item.id) ? rounded(eventById.get(item.id)!.depth) : null })),
     waterSampleSource: 'Simulated values, not physical measurements',
-    waterSamples: samples.map(sample => ({ ...sample })),
-    limitations: 'YOLOX COCO model; matched bottle detections only. Collection and localization use simulated hardware and may use sensor fallback. Sensor history contains at most 120 recent samples.',
+    latestWaterReading: latest ? { seconds: latest.seconds, x: latest.x, z: latest.z, depth: latest.depth, ph: latest.ph, turbidity: latest.turbidity, temperature: latest.temperature, oxygen: latest.oxygen } : null,
+    sampleCount: samples.length,
+    missionSamples: samples.map(sample => ({ ...sample, distanceM: rounded(sample.distanceM), speedMps: rounded(sample.speedMps), clearanceM: rounded(sample.clearanceM), headingDeg: rounded(sample.headingDeg) })),
+    limitations: 'YOLOX COCO model; matched bottle detections only. Hardware and sensor values are simulated. Active mission samples are recorded about once per simulation second and at pickup/start/pause transitions. History is kept in this browser session until reset or reload; no physical water measurements.',
   }
 }
 export type MissionReport = ReturnType<typeof createMissionReport>
-const csvCell = (value: string | number | boolean) => `"${String(value).replace(/"/g, '""')}"`
-export function missionCsv(report: MissionReport) {
-  const rows: (string | number | boolean)[][] = [
-    ['Section', 'Metric', 'Value', 'Unit'],
-    ['Mission', 'Project', report.project, ''],
-    ['Mission', 'Exported at (UTC)', report.exportedAt, ''],
-    ['Mission', 'Environment', report.environment, ''],
-    ['Mission', 'Movement mode', report.mode, ''],
-    ['Mission', 'Navigation mode', report.navigationMode, ''],
-    ['Mission', 'Status', report.status, ''],
-    ['Mission', 'Running', report.running, ''],
-    ['Mission', 'Active simulation time', report.activeSimulationSeconds, 's'],
-    ['Mission', 'Total distance travelled', report.distanceTravelledM, 'm'],
-    ['Mission', 'Depth', report.depthM, 'm'],
-    ['Mission', 'Visibility', report.visibilityPercent, '%'],
-    ['Mission', 'Safety stops', report.safetyStops, 'count'],
-    ['Navigation', 'Route plans', report.routePlans, 'count'],
-    ['Navigation', 'Located', report.locatedByAutonomousNavigation, 'items'],
-    ['Collection', 'Total waste', report.totalWaste, 'items'],
-    ['Collection', 'Collected', report.collected, 'items'],
-    ['Collection', 'Remaining', report.remaining, 'items'],
-    ['Collection', 'Cleaned', report.cleanedPercent, '%'],
-  ]
-  for (const [category, count] of Object.entries(report.collectionByCategory)) rows.push(['Waste category', category, count, 'items'])
-  const latest = report.waterSamples.at(-1)
-  if (latest) rows.push(
-    ['Water quality (simulated)', 'Sample time', latest.seconds, 's'],
-    ['Water quality (simulated)', 'pH', latest.ph, 'pH'],
-    ['Water quality (simulated)', 'Turbidity', latest.turbidity, 'NTU'],
-    ['Water quality (simulated)', 'Temperature', latest.temperature, '°C'],
-    ['Water quality (simulated)', 'Dissolved oxygen', latest.oxygen, 'mg/L'],
-  )
-  rows.push(['Notes', 'Limitations', report.limitations, ''])
-  return rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n'
+const csvCell = (value: string | number | boolean | null | undefined) => {
+  const str = String(value ?? '')
+  return `"${str.replace(/"/g, '""')}"`
+}
+// A single rectangular table: summary, category totals, sensor history and individual pickups.
+const columns = ['record_type','metric','value','unit','mission_time_s','x_m','z_m','depth_m','speed_m_s','clearance_m','visibility_percent','ph','turbidity_ntu','temperature_c','dissolved_oxygen_mg_l','distance_m','safety_stops','route_plans','located_count','collected_count','remaining_count','mode','navigation_mode','item_id','item_category','collection_source','blocked','heading_deg'] as const
+type Row = Partial<Record<typeof columns[number], string | number | boolean | null>>
+export function missionCsv(r: MissionReport) {
+  const rows: Row[] = []
+  const summary = (metric: string, value: Row['value'], unit = '') => rows.push({record_type:'summary',metric,value,unit})
+  summary('Project',r.project); summary('Exported at UTC',r.exportedAt); summary('Environment',r.environment)
+  summary('Movement mode',r.mode); summary('Navigation mode',r.navigationMode); summary('Status',r.status); summary('Running',r.running)
+  summary('Active mission time',r.activeSimulationSeconds,'s'); summary('Distance travelled',r.distanceTravelledM,'m')
+  summary('Depth',r.depthM,'m'); summary('Speed',r.speedMps,'m/s'); summary('Clearance',r.clearanceM,'m'); summary('Visibility',r.visibilityPercent,'%')
+  summary('Safety stops',r.safetyStops,'count'); summary('Route plans',r.routePlans,'count'); summary('Located',r.locatedByAutonomousNavigation,'items')
+  summary('Total waste',r.totalWaste,'items'); summary('Collected',r.collected,'items'); summary('Remaining',r.remaining,'items'); summary('Cleaned',r.cleanedPercent,'%'); summary('Mission samples',r.sampleCount,'count')
+  summary('Sensor source',r.waterSampleSource); summary('Limitations',r.limitations)
+  for (const [category,count] of Object.entries(r.collectionByCategory)) rows.push({record_type:'category_total',metric:category,value:count,unit:'items',item_category:category})
+  if (r.latestWaterReading) {
+    const s=r.latestWaterReading
+    rows.push({record_type:'latest_water_reading',x_m:s.x,z_m:s.z,depth_m:s.depth,ph:s.ph,turbidity_ntu:s.turbidity,temperature_c:s.temperature,dissolved_oxygen_mg_l:s.oxygen})
+  }
+  for (const s of r.missionSamples) rows.push({record_type:'sensor_sample',mission_time_s:s.seconds,x_m:s.x,z_m:s.z,depth_m:s.depth,speed_m_s:s.speedMps,clearance_m:s.clearanceM,visibility_percent:s.visibilityPercent,ph:s.ph,turbidity_ntu:s.turbidity,temperature_c:s.temperature,dissolved_oxygen_mg_l:s.oxygen,distance_m:s.distanceM,safety_stops:s.safetyStops,route_plans:s.routePlans,located_count:s.located,collected_count:s.collected,remaining_count:s.remaining,mode:s.mode,navigation_mode:s.navigationMode,blocked:s.blocked,heading_deg:s.headingDeg})
+  for (const item of r.collectedItems) rows.push({record_type:'collected_item',mission_time_s:item.collectedAtSeconds,x_m:item.xM,z_m:item.zM,depth_m:item.itemDepthM,item_id:item.id,item_category:item.category,collection_source:item.source})
+  return [columns.join(','), ...rows.map(row => columns.map(key => csvCell(row[key])).join(','))].join('\r\n') + '\r\n'
+}
+export function downloadMissionReport(data: MissionReportInput, format: 'csv' | 'json') {
+  const now = new Date().toISOString()
+  const report = createMissionReport(data, now)
+  const content = format === 'csv' ? '\uFEFF' + missionCsv(report) : JSON.stringify(report, null, 2)
+  const mime = format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json'
+  const url = URL.createObjectURL(new Blob([content], { type: mime }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `robofish-mission-${now.replace(/[:.]/g, '-')}.${format}`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
