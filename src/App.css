@@ -37,3 +37,15 @@ main { max-width: 1488px; margin: auto; padding: 26px 24px 16px; }
 .camera-actions button:disabled { opacity: .45; cursor: not-allowed; }
 @media (hover:hover) { .camera-actions button:not(:disabled):hover { filter: brightness(1.15); } }
 @media (min-width:521px) and (max-width:760px) { .side>.control:first-child { grid-row: auto; } }
+
+.vision-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:0 13px 10px; }
+.vision-tabs button,.vision-reset { min-height:44px; border:1px solid #385762; background:#132d37; color:#d0e1e5; border-radius:8px; font-size:12px; font-weight:600; padding:8px; }
+.vision-tabs button[aria-pressed=true] { border-color:#72c7ba; color:#a1f4e6; background:#1a4147; }
+.vision-frames { display:grid; gap:5px; background:#091c25; }
+.vision-frames .camera-screen[hidden] { display:none; }
+.camera-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.camera-actions button:first-child { grid-column:1/-1; }
+.vision-options { display:grid; gap:0; margin-bottom:14px; }
+.control-body .vision-toggle { display:flex; align-items:center; min-height:44px; gap:8px; border-bottom:1px solid #29404a; cursor:pointer; }
+.control-body .vision-toggle input { width:18px; height:18px; margin:0; flex:none; accent-color:#74daca; }
+.vision-reset { width:100%; margin-top:8px; }

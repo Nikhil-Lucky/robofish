@@ -7,13 +7,13 @@ export type Telemetry = { depth: number; speed: number; clearance: number | null
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise'; drive: Drive; cameraEnabled: boolean }
 export const sceneCounts = { waste: 8, obstacles: 9 }
 
-export function createOcean(host: HTMLDivElement, read: () => OceanSettings, report: (value: Telemetry) => void, feed: HTMLCanvasElement, onFirstFrame: () => void) {
+export function createOcean(host: HTMLDivElement, read: () => OceanSettings, report: (value: Telemetry) => void, feed: HTMLCanvasElement, onFirstFrame: () => void, onFrame?: () => void) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0b495d)
   scene.fog = new THREE.FogExp2(0x0b495d, 0.035)
   const camera = new THREE.PerspectiveCamera(53, 1, 0.1, 150)
   const onboardCamera = new THREE.PerspectiveCamera(68, 16 / 9, 0.08, 60)
-  const feedContext = feed.getContext('2d', { alpha: false })
+  const feedContext = feed.getContext('2d', { alpha: false, willReadFrequently: true })
   if (!feedContext) throw new Error('Camera canvas unavailable')
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 760 ? 1.35 : 1.75))
@@ -161,6 +161,7 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
       renderer.render(scene, onboardCamera)
       // Canvas coordinates start at the top, while a WebGL viewport starts at the bottom.
       feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
+      onFrame?.()
       if (!hasFrame) { hasFrame = true; onFirstFrame() }
     } finally {
       renderer.setViewport(viewport)
