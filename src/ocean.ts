@@ -5,6 +5,7 @@ import { movementAxes } from './movement'
 import type { Drive } from './movement'
 import { generateWorld } from './worldLayout'
 import { createMarineLife } from './marine'
+import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from './reef'
 import type { NavigationSnapshot } from './navigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
@@ -66,7 +67,8 @@ export function createOcean(
     return m
   }
 
-  const floorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
+  const sandTextures = createSandTextures()
+  const floorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: sandTextures.map, bumpMap: sandTextures.bumpMap, bumpScale: .09 })
   for (let tz = -1; tz <= 1; tz++) {
     for (let tx = -1; tx <= 1; tx++) {
       const sand = new THREE.PlaneGeometry(80, 80, 56, 56)
@@ -77,9 +79,8 @@ export function createOcean(
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i) + tx * 80
         const z = pos.getZ(i) + tz * 80
-        const h = Math.sin(x * .08 + Math.cos(z * .06)) * .18 + Math.cos(z * .12 + x * .07) * .11 + Math.sin(x*.7+z*.48)*.035
-        pos.setY(i, h - 0.24)
-        c.setHSL(.105 + rand() * .025, .24, .32 + .06*Math.sin(x*.5+z*.31)+rand()*.065)
+        pos.setY(i, seabedHeight(x, z))
+        c.setHSL(.105 + rand() * .025, .24, .39 + .045*Math.sin(x*.5+z*.31)+rand()*.045)
         colors.push(c.r, c.g, c.b)
       }
       sand.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
@@ -116,54 +117,51 @@ export function createOcean(
     scene.add(rock)
   }
 
-  function openGround(limit: number, gap = .8): [number, number] {
-    for(let i=0;i<200;i++) {
-      const x=(rand()-.5)*limit*2,z=(rand()-.5)*limit*2
-      if(rocks.every(([rx,rz,r])=>Math.hypot(rx-x,rz-z)>r*1.45+gap) && world.litter.every(([lx,lz])=>Math.hypot(lx-x,lz-z)>gap))return [x,z]
+  const occupied: { x: number; z: number; radius: number }[] = []
+  function openGround(limit: number, gap = .8): [number, number] | null {
+    for (let i = 0; i < 250; i++) {
+      const x = (rand() - .5) * limit * 2, z = (rand() - .5) * limit * 2
+      if (rocks.some(([rx, rz, r]) => Math.hypot(rx - x, rz - z) <= r * 1.45 + gap)) continue
+      if (world.litter.some(([lx, lz]) => Math.hypot(lx - x, lz - z) <= gap + .6)) continue
+      if (occupied.some(o => Math.hypot(o.x - x, o.z - z) <= o.radius + gap)) continue
+      if (Math.hypot(x, z - 2.6) < 3) continue
+      occupied.push({ x, z, radius: gap })
+      return [x, z]
     }
-    return [limit,limit]
+    return null
   }
 
+  const reefMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .91, side: THREE.DoubleSide })
+  const plantMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .83, side: THREE.DoubleSide })
+  const plantVariants = Array.from({ length: 12 }, (_, i) => seaweedGeometry(rand, i))
+  const coralVariants = Array.from({ length: 10 }, (_, i) => coralGeometry(rand, i))
   const plants: THREE.Group[] = []
-  const plantMats = [mat(0x247c70), mat(0x378b77), mat(0x568c67)]
+  // Reef colonies are fixed to the seabed; only flexible plants sway.
+  for (let i = 0; i < 22; i++) {
+    const location = openGround(i < 8 ? 24 : NAV_BOUND - 7, 1.35)
+    if (!location) continue
+    const [x, z] = location
+    const colony = new THREE.Mesh(coralVariants[i % coralVariants.length], reefMaterial)
+    colony.position.set(x, seabedHeight(x, z) - .025, z)
+    colony.scale.setScalar(.75 + rand() * .5)
+    colony.rotation.y = rand() * Math.PI * 2
+    scene.add(colony)
+  }
   for (let i = 0; i < 160; i++) {
-    const [x,z]=openGround(i<28?25:NAV_BOUND-5,.65)
+    const location = openGround(i < 36 ? 26 : NAV_BOUND - 5, .55)
+    if (!location) continue
+    const [x, z] = location
     const group = new THREE.Group()
-    group.position.set(x, -.13, z)
-    for (let j = 0; j < 4; j++) {
-      const h = .8 + rand() * 2.5
-      const lean = (rand() - .5) * 1.05
-      const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(j * .15, 0, 0),
-        new THREE.Vector3(j * .12 + lean * .2, h * .55, .15),
-        new THREE.Vector3(j * .15 + lean, h, .25),
-      )
-      const blade = new THREE.Mesh(new THREE.TubeGeometry(curve, 9, .055 + rand() * .05, 5, false), plantMats[j % 3])
-      group.add(blade)
-    }
+    group.position.set(x, seabedHeight(x, z) - .02, z)
+    const blade = new THREE.Mesh(plantVariants[i % plantVariants.length], plantMaterial)
+    blade.scale.setScalar(.65 + rand() * .45)
+    group.add(blade)
     group.rotation.y = rand() * Math.PI * 2
     scene.add(group)
     plants.push(group)
   }
-
-  const coralPalette = [mat(0xe4957b, .72), mat(0xc7697a, .68), mat(0xe2b788, .74), mat(0x8a6dd1, .68)]
-  const corals: THREE.Group[] = []
-  function addCoralCluster(x: number, z: number, scale = 1) {
-    const group = new THREE.Group()
-    group.position.set(x, 0, z)
-    for (let i = 0; i < 5; i++) {
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.08 * scale, .14 * scale, (.9 + rand() * .8) * scale, 8), coralPalette[i % coralPalette.length])
-      trunk.position.set((rand() - .5) * .8 * scale, .35 * scale + rand() * .35 * scale, (rand() - .5) * .8 * scale)
-      trunk.rotation.z = (rand() - .5) * .5
-      group.add(trunk)
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(.12 * scale, 10, 8), coralPalette[(i + 1) % coralPalette.length])
-      tip.position.copy(trunk.position).add(new THREE.Vector3(0, trunk.scale.y * .5 + .28 * scale, 0))
-      group.add(tip)
-    }
-    scene.add(group)
-    corals.push(group)
-  }
-  for(let i=0;i<22;i++){const [x,z]=openGround(i<6?23:NAV_BOUND-7,1.6);addCoralCluster(x,z,.7+rand()*.8)}
+  // Dispose shared templates too if the placement loop could not use one.
+  const reefGeometries = [...plantVariants, ...coralVariants]
 
   const starfishMat = mat(0xd98562, .78)
   function addStarfish(x: number, z: number, scale = 1) {
@@ -176,9 +174,9 @@ export function createOcean(
     shape.closePath()
     const star=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.045*scale,bevelEnabled:true,bevelThickness:.045*scale,bevelSize:.045*scale,bevelSegments:2,steps:1}),starfishMat)
     star.rotation.x=-Math.PI/2;star.rotation.z=rand()*Math.PI*2
-    star.position.set(x,.04,z);scene.add(star)
+    star.position.set(x,seabedHeight(x,z)+.035,z);scene.add(star)
   }
-  for(let i=0;i<20;i++){const [x,z]=openGround(i<6?19:NAV_BOUND-7,.9);addStarfish(x,z,.6+rand()*.5)}
+  for(let i=0;i<20;i++){const location=openGround(i<6?19:NAV_BOUND-7,.6);if(location)addStarfish(location[0],location[1],.6+rand()*.5)}
 
   const plastic = mat(0x99d9d9, .22, .08)
   const cap = mat(0x2c82a8)
@@ -428,8 +426,7 @@ export function createOcean(
       })
     }
 
-    for (let i = 0; i < plants.length; i++) plants[i].rotation.z = Math.sin(elapsed * 1.1 + i) * .07
-    for (let i = 0; i < corals.length; i++) corals[i].rotation.y += Math.sin(elapsed * .7 + i) * .0008
+    for (let i = 0; i < plants.length; i++) { plants[i].rotation.z = Math.sin(elapsed * .72 + i * .64) * .07; plants[i].rotation.x = Math.cos(elapsed * .54 + i * .37) * .045 }
     updateMarine(dt,elapsed,fish.position)
 
     plankton.position.y = Math.sin(elapsed * .19) * .4
@@ -478,7 +475,10 @@ export function createOcean(
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) materials.add(m)
       }
     })
+    reefGeometries.forEach(g => geometries.add(g))
     geometries.forEach((g) => g.dispose())
+    sandTextures.map.dispose()
+    sandTextures.bumpMap.dispose()
     materials.forEach((m) => m.dispose())
     renderer.dispose()
     renderer.domElement.remove()
