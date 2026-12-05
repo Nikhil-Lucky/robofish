@@ -14,7 +14,7 @@ export default function CollectionPanel({ data, total, canCollect, onCollect, ru
       {data?.active && <><div className="nav-target"><span>Picking up</span><strong>{data.active.label}</strong></div><progress className="collection-progress" aria-label="Pickup progress" max={1} value={data.progress}/></>}
       {Array.from(counts, ([name,count]) => <div className="nav-target" key={name}><span>{name}</span><strong>{count}</strong></div>)}
       <button className="vision-reset" disabled={!canCollect || !!data?.active} onClick={onCollect}>Collect nearby waste</button>
-      <p className="hint" aria-live="polite">{data?.active ? 'Manipulator deployed' : data?.message ?? 'Ready'}. Auto mode collects waste at each target; in Manual, face nearby waste and select Collect.</p>
+      <p className="hint" aria-live="polite">{data?.active ? 'Manipulator deployed' : data?.message ?? 'Ready'}. Auto mode collects waste at each target; in Manual, press C or Collect to pick up reachable waste.</p>
     </div>
   </section>
 }

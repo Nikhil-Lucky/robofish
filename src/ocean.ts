@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { Navigator, NAV_BOUND, segmentSafe, wrapAngle } from './navigation'
+import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { Collector } from './collection'
 import type { CollectionSnapshot } from './collection'
 import { movementAxes } from './movement'
@@ -322,10 +322,11 @@ export function createOcean(
     pickupOrigin.copy(g.position); reportClock=1; return true
   }
   function manualPickup() {
-    const item = debris.filter(d=>!collector.has(d.id) && Math.abs(wrapAngle(Math.atan2(d.x-fish.position.x,d.z-fish.position.z)-fish.rotation.y))<Math.PI*.48)
-      .sort((a,b)=>Math.hypot(a.x-fish.position.x,a.z-fish.position.z)-Math.hypot(b.x-fish.position.x,b.z-fish.position.z))
+    // Search nearby in all directions, then reuse the existing reach and rock checks.
+    const item = debris.filter(d=>!collector.has(d.id))
+      .sort((a,b)=>fish.position.distanceToSquared(litterMeshes[a.id].position)-fish.position.distanceToSquared(litterMeshes[b.id].position))
       .find(d=>startPickup(d))
-    if(!item) collector.notify('Move closer and face the waste')
+    if(!item) collector.notify('No reachable waste nearby. Swim closer.')
     reportClock=1
   }
 

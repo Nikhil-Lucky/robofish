@@ -1,0 +1,76 @@
+/* Keep the main simulation dominant with its live camera alongside. */
+@media (min-width: 1025px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 440px);
+    align-items: start;
+  }
+}
+.hero-grid > .camera-panel { min-width: 0; }
+.hero-grid .vision-frames { gap: 6px; }
+.hero-grid .vision-tabs { padding: 12px 13px 0; }
+.hero-grid .camera-meta { padding-top: 12px; }
+.hero-grid .camera-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.support-grid > .movement-panel { min-width: 0; }
+.quick-collection {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: calc(100% - 110px);
+  pointer-events: none;
+}
+.quick-collect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #91e7d9;
+  border-radius: 9px;
+  background: #76ddcd;
+  color: #082b32;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  box-shadow: 0 3px 12px #06222a44;
+}
+.quick-collect kbd {
+  padding: 1px 5px;
+  border: 1px solid #246a6655;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+}
+.quick-collect:disabled { background: #12343fe8; color: #b5cbd0; border-color: #4c7079; cursor: not-allowed; }
+.quick-collect:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.quick-feedback {
+  max-width: 230px;
+  background: #06202be8;
+  border: 1px solid #47757e99;
+  border-radius: 7px;
+  padding: 7px 9px;
+  color: #e0f3f3;
+  text-align: right;
+  font-size: 11px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) { .quick-collect:not(:disabled):hover { filter: brightness(1.12); } }
+@media (pointer: coarse) { .quick-collect kbd { display: none; } }
+@media (max-width: 1024px) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid .vision-frames.is-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .quick-collection { top: 8px; right: 8px; }
+  .quick-collect { padding: 7px 10px; gap: 6px; font-size: 12px; }
+  .hero-grid .vision-frames.is-compare { grid-template-columns: minmax(0, 1fr); }
+}

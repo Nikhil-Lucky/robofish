@@ -9,6 +9,7 @@ import NavigationPanel from './NavigationPanel'
 import CollectionPanel from './CollectionPanel'
 import './collection.css'
 import './App.css'
+import './mission-layout.css'
 
 const views: { id: ViewMode; label: string }[] = [
   { id: 'orbit', label: 'Orbit' },
@@ -110,9 +111,16 @@ function App() {
     }
   }, [])
 
+  const requestCollection = useCallback(() => { setCollectRequest((n) => n + 1) }, [])
+
   useEffect(() => {
     function down(event: KeyboardEvent) {
       if (event.target instanceof HTMLElement && (event.target.matches('input, textarea, select') || event.target.isContentEditable)) return
+      if (event.key.toLowerCase() === 'c' && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        if (!event.repeat) requestCollection()
+        return
+      }
       const command = keys[event.key.toLowerCase()]
       if (command && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault()
@@ -133,7 +141,7 @@ function App() {
       window.removeEventListener('blur', stop)
       document.removeEventListener('visibilitychange', stop)
     }
-  }, [running, mode, holdInput, releaseInput, clearInputs])
+  }, [running, mode, holdInput, releaseInput, clearInputs, requestCollection])
 
   function resetScene() {
     setRunning(false)
@@ -167,6 +175,8 @@ function App() {
     }, 'image/png')
   }
 
+  const canCollect = running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
+  const collectionMessage = telemetry.collection?.active ? `Collecting ${telemetry.collection.active.label.toLowerCase()}` : telemetry.collection?.message
   const status = !running
     ? 'Standby'
     : telemetry.collection?.active
@@ -225,6 +235,13 @@ function App() {
               <div className="viewport viewport-large">
                 <div ref={host} className="ocean" />
                 <div className="view-label">{views.find((v) => v.id === view)?.label} view</div>
+                <div className="quick-collection">
+                  <button type="button" className="quick-collect" disabled={!canCollect} onClick={requestCollection} aria-keyshortcuts="C" title="Collect reachable waste in manual mode">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v9m-4-4 4 4 4-4M5 14l2 7h10l2-7M4 14h16" /></svg>
+                    <span>{telemetry.collection?.active ? 'Collecting' : 'Collect'}</span><kbd>C</kbd>
+                  </button>
+                  {collectionMessage && collectionMessage !== 'Ready' && (mode === 'manual' || telemetry.collection?.active) && <span className="quick-feedback" role="status">{collectionMessage}</span>}
+                </div>
                 {view !== 'follow' && (
                   <div className="scene-note">
                     Drag to rotate
@@ -244,6 +261,39 @@ function App() {
               </div>
             </section>
 
+            <section className="panel camera-panel full-span-mobile">
+              <div className="panel-head">
+                <h2>Onboard camera</h2>
+                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span>
+              </div>
+              <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
+                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
+                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
+                  {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
+                  <span className="camera-label">RAW</span>
+                </div>
+                <div className="camera-screen" hidden={cameraView === 'raw'}>
+                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
+                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
+                  <span className="camera-label">ENHANCED</span>
+                </div>
+              </div>
+              <div className="vision-tabs" role="group" aria-label="Camera output">
+                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
+                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
+                ))}
+              </div>
+              <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '—'}</span></div>
+              <div className="camera-actions">
+                <button aria-pressed={!cameraEnabled} onClick={() => setCameraEnabled((v) => !v)}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
+                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
+                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
+              </div>
+            </section>
+
+          </div>
+
+          <div className="support-grid">
             <section className="panel control movement-panel">
               <div className="panel-head"><h2>Movement</h2></div>
               <div className="control-body">
@@ -278,48 +328,15 @@ function App() {
                         </button>
                       ))}
                     </div>
-                    <p className="hint">Combine controls: W + A to turn while swimming, W + Q to ascend, W + E to descend.</p>
+                    <p className="hint">Combine movement keys. Press C to collect nearby waste.</p>
                   </>
                 ) : (
                   <p className="hint cruise-hint">{mode === 'auto' ? 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
                 )}
               </div>
             </section>
-          </div>
-
-          <div className="support-grid">
-            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={running && mode === 'manual'} running={running} onCollect={() => { clearInputs(); setCollectRequest(n => n + 1) }} />
+            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
             <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} />
-
-            <section className="panel camera-panel full-span-mobile">
-              <div className="panel-head">
-                <h2>Onboard camera</h2>
-                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span>
-              </div>
-              <div className="vision-tabs" role="group" aria-label="Camera output">
-                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
-                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
-                ))}
-              </div>
-              <div className="vision-frames">
-                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
-                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
-                  {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
-                  <span className="camera-label">RAW</span>
-                </div>
-                <div className="camera-screen" hidden={cameraView === 'raw'}>
-                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
-                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
-                  <span className="camera-label">ENHANCED</span>
-                </div>
-              </div>
-              <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '—'}</span></div>
-              <div className="camera-actions">
-                <button aria-pressed={!cameraEnabled} onClick={() => setCameraEnabled((v) => !v)}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
-                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
-                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
-              </div>
-            </section>
 
             <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} key={reset} />
 
