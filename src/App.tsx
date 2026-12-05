@@ -266,7 +266,7 @@ function App() {
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v9m-4-4 4 4 4-4M5 14l2 7h10l2-7M4 14h16" /></svg>
                     <span>{telemetry.collection?.active ? 'Collecting' : 'Collect'}</span><kbd>C</kbd>
                   </button>
-                  {collectionMessage && collectionMessage !== 'Ready' && (mode === 'manual' || telemetry.collection?.active) && <span className="quick-feedback" role="status">{collectionMessage}</span>}
+                  {collectionMessage && collectionMessage !== 'Ready' && (mode === 'manual' || mode === 'auto') && <span className="quick-feedback" role="status">{collectionMessage}</span>}
                 </div>
                 {view !== 'follow' && (
                   <div className="scene-note">
@@ -357,7 +357,7 @@ function App() {
                     <p className="hint">Combine movement keys. Press C to collect nearby waste.</p>
                   </>
                 ) : (
-                  <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Searches for YOLO-matched bottles using simulated localization and obstacle sensors.' : 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                  <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Prioritizes YOLO-matched bottles and collects other debris using simulated sensors.' : 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
                 )}
               </div>
             </section>

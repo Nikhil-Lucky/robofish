@@ -10,6 +10,7 @@ export type NavigationSnapshot = {
   discovered: Debris[]
   inspected: number[]
   target: Debris | null
+  targetSource: 'YOLO' | 'Sensor' | null
   status: NavigationStatus
   distance: number
   plans: number
@@ -101,13 +102,13 @@ export function planPath(start: Point, goal: Point, barriers: Barrier[]): Point[
   return null
 }
 
-export function approachPath(start: Point, target: Point, barriers: Barrier[]) {
+export function approachPath(start: Point, target: Point, barriers: Barrier[], sensorRocks: Barrier[] = []) {
   const candidates: Point[] = []
   for (const r of [1.4, 2.1, 2.8]) {
     for (let i = 0; i < 16; i++) {
       const a = i * Math.PI / 8
       const p = { x: target.x + Math.cos(a) * r, z: target.z + Math.sin(a) * r }
-      if (safe(p, barriers)) candidates.push(p)
+      if (safe(p, barriers) && segmentSafe(p, target, sensorRocks)) candidates.push(p)
     }
   }
   candidates.sort((a, b) => distance(start, a) + distance(a, target) - distance(start, b) - distance(b, target))
@@ -130,7 +131,8 @@ export class Navigator {
   private hold = 0
   private scanClock = 1
   private failed = new Set<number>()
-  private visionOnly = false
+  private visionAssisted = false
+  private visionIds = new Set<number>()
   private visionFound = false
 
   private barriers: Barrier[]
@@ -146,10 +148,10 @@ export class Navigator {
 
   private resetPatrol() {
     this.patrol = []
-    for (let z = -80; z <= 80; z += 10) {
+    for (let z = -85; z <= 85; z += 10) {
       const row: Point[] = []
-      for (let x = -80; x <= 80; x += 10) if (safe({ x, z }, this.barriers)) row.push({ x, z })
-      if ((z + 80) % 20) row.reverse()
+      for (let x = -85; x <= 85; x += 10) if (safe({ x, z }, this.barriers)) row.push({ x, z })
+      if ((z + 85) % 20) row.reverse()
       this.patrol.push(...row)
     }
   }
@@ -157,6 +159,7 @@ export class Navigator {
   reset() {
     this.resetPatrol()
     this.visionFound = false
+    this.visionIds.clear()
     this.path = []
     this.discovered.clear()
     this.inspected.clear()
@@ -178,21 +181,22 @@ export class Navigator {
     this.failed.clear()
   }
 
-  setVisionOnly(enabled: boolean) {
-    if (enabled === this.visionOnly) return
-    this.visionOnly = enabled
+  setVisionAssisted(enabled: boolean) {
+    if (enabled === this.visionAssisted) return
+    this.visionAssisted = enabled
     this.interrupt()
     this.resetPatrol()
+    this.visionIds.clear()
     this.visionFound = false
-    for (const id of this.discovered.keys()) if (!this.inspected.has(id)) this.discovered.delete(id)
   }
 
   observeVision(ids: readonly number[]) {
-    if (!this.visionOnly) return
+    if (!this.visionAssisted) return
     for (const id of ids) {
-      const item = this.debris.find(d=>d.id===id)
-      if (item && !this.inspected.has(id) && !this.discovered.has(id)) {
-        this.discovered.set(id,item)
+      const item = this.debris.find(d => d.id === id)
+      if (item && !this.inspected.has(id) && !this.visionIds.has(id)) {
+        this.discovered.set(id, item)
+        this.visionIds.add(id)
         this.visionFound = true
       }
     }
@@ -215,6 +219,7 @@ export class Navigator {
       discovered: [...this.discovered.values()],
       inspected: [...this.inspected],
       target: this.target,
+      targetSource: this.target ? this.visionAssisted && this.visionIds.has(this.target.id) ? 'YOLO' : 'Sensor' : null,
       status: this.status,
       distance: this.traveled,
       plans: this.plans,
@@ -225,13 +230,12 @@ export class Navigator {
     this.scanClock += dt
     let found = this.visionFound
     this.visionFound = false
-    if (!this.visionOnly && this.scanClock >= .25) {
+    if (this.scanClock >= .25) {
       this.scanClock = 0
       const range = 6 + visibility * .09
       for (const item of this.debris) {
         if (this.discovered.has(item.id) || distance(position, item) > range) continue
-        const angle = Math.atan2(item.x - position.x, item.z - position.z)
-        if (Math.abs(wrapAngle(angle - heading)) > Math.PI * .72) continue
+        // Simulated 360-degree range sensing; rocks still occlude debris.
         if (!segmentSafe(position, item, this.sensorRocks)) continue
         this.discovered.set(item.id, item)
         found = true
@@ -244,20 +248,21 @@ export class Navigator {
       this.status = 'Searching'
     }
     if (found && !this.target && this.status === 'Searching') this.path = []
+    if (this.target && this.inspected.has(this.target.id)) { this.target = null; this.path = []; this.status = 'Searching' }
     if (!this.path.length && this.target) {
       const delta = wrapAngle(Math.atan2(this.target.x - position.x, this.target.z - position.z) - heading)
       if (Math.abs(delta) > .08) return { heading: heading + Math.max(-1.8 * dt, Math.min(1.8 * dt, delta)), speed: 0 }
       this.status = 'Target reached'
-      this.hold = 1.2
+      this.hold = .25
       return { heading, speed: 0, pickup: this.target }
     }
     if (this.inspected.size === this.debris.length) { this.status = 'Complete'; return { heading, speed: 0 } }
     if (!this.path.length) {
       const targets = [...this.discovered.values()]
         .filter((d) => !this.inspected.has(d.id) && !this.failed.has(d.id))
-        .sort((a, b) => distance(position, a) - distance(position, b))
+        .sort((a, b) => (this.visionAssisted ? Number(this.visionIds.has(b.id)) - Number(this.visionIds.has(a.id)) : 0) || distance(position, a) - distance(position, b))
       for (const item of targets) {
-        const path = approachPath(position, item, this.barriers)
+        const path = approachPath(position, item, this.barriers, this.sensorRocks)
         this.plans++
         if (path) { this.path = path; this.target = item; this.status = 'Approaching'; break }
         this.failed.add(item.id)
@@ -272,9 +277,9 @@ export class Navigator {
           if (path) { this.path = path; this.status = 'Searching'; break }
         }
       }
-      if (!this.path.length) { this.status = this.inspected.size === this.debris.length ? 'Complete' : this.visionOnly ? 'Search exhausted' : 'No safe route'; return { heading, speed: 0 } }
+      if (!this.path.length) { this.status = this.inspected.size === this.debris.length ? 'Complete' : 'Search exhausted'; return { heading, speed: 0 } }
     }
-    while (this.path.length && distance(position, this.path[0]) < .00001) this.path.shift()
+    while (this.path.length && distance(position, this.path[0]) < .015) this.path.shift()
     if (!this.path.length) return { heading, speed: 0 }
     const goal = this.path[0]
     const delta = wrapAngle(Math.atan2(goal.x - position.x, goal.z - position.z) - heading)

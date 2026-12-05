@@ -486,7 +486,7 @@ export function createOcean(
     }
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
 
-    navigator.setVisionOnly(s.visionNavigation)
+    navigator.setVisionAssisted(s.visionNavigation)
     const evidence = readEvidence?.()
     if (evidence && evidence!==lastEvidence) {
       lastEvidence=evidence
