@@ -20,13 +20,17 @@ function App() {
   const [drive, setDrive] = useState<Drive>('idle')
   const [reset, setReset] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
+  const [cameraEnabled, setCameraEnabled] = useState(true)
+  const [cameraReady, setCameraReady] = useState(false)
+  const feed = useRef<HTMLCanvasElement>(null)
   const host = useRef<HTMLDivElement>(null)
-  const settings = useRef<OceanSettings>({ running:false, visibility:85, view:'orbit', reset:0, mode:'manual', drive:'idle' })
-  useEffect(() => { settings.current = { running, visibility, view, reset, mode, drive } }, [running, visibility, view, reset, mode, drive])
+  const settings = useRef<OceanSettings>({ running:false, visibility:85, view:'orbit', reset:0, mode:'manual', drive:'idle', cameraEnabled:true })
+  useEffect(() => { settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled } }, [running, visibility, view, reset, mode, drive, cameraEnabled])
   useEffect(() => {
     const node = host.current
-    if (!node) return
-    try { return createOcean(node, () => settings.current, setTelemetry) }
+    const cameraCanvas = feed.current
+    if (!node || !cameraCanvas) return
+    try { return createOcean(node, () => settings.current, setTelemetry, cameraCanvas, () => setCameraReady(true)) }
     catch (error) {
       console.error('RoboFish WebGL initialization failed', error)
       const fallback = document.createElement('p')
@@ -51,8 +55,21 @@ function App() {
     document.addEventListener('visibilitychange', stop)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', stop); document.removeEventListener('visibilitychange', stop) }
   }, [running, mode])
-  function resetScene() { setRunning(false); setDrive('idle'); setVisibility(85); setView('orbit'); setMode('manual'); setReset(n => n + 1) }
+  function resetScene() { setRunning(false); setDrive('idle'); setVisibility(85); setView('orbit'); setMode('manual'); setCameraEnabled(true); setReset(n => n + 1) }
   function toggleRunning() { setDrive('idle'); setRunning(v => !v) }
+  function saveFrame() {
+    feed.current?.toBlob(blob => {
+      if (!blob) return
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `robofish-frame-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }, 'image/png')
+  }
   const status = !running ? 'Standby' : telemetry.blocked ? 'Safety stop' : mode === 'manual' ? 'Manual control' : 'Preset cruise'
   return (
     <div className="app-shell">
@@ -73,6 +90,17 @@ function App() {
               <div className="mode-switch" role="group" aria-label="Movement mode">{(['manual','cruise'] as const).map(m=><button key={m} aria-pressed={mode===m} onClick={()=>{setDrive('idle');setMode(m)}}>{m==='manual'?'Manual':'Cruise'}</button>)}</div>
               {mode === 'manual' ? <><div className="drive-grid" role="group" aria-label="Fish movement controls">{moves.map(m=><button key={m.id} className={`drive-${m.id}`} disabled={!running} data-held={drive===m.id} aria-label={m.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setDrive(m.id)}} onPointerUp={()=>setDrive(current=>current===m.id?'idle':current)} onPointerCancel={()=>setDrive('idle')} onLostPointerCapture={()=>setDrive(current=>current===m.id?'idle':current)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive(m.id)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive('idle')}}} onBlur={()=>setDrive(current=>current===m.id?'idle':current)}><span aria-hidden="true">{m.glyph}</span><small>{m.label}</small><kbd>{m.key}</kbd></button>)}</div><p className="hint">{running?'Hold a control to move.':'Start the simulation to move.'}</p></> : <p className="hint cruise-hint">Follows a preset curved route with collision protection. AI navigation is not connected.</p>}
             </div></section>
+            <section className="panel camera-panel">
+              <div className="panel-head"><h2>Onboard camera</h2><span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i/>{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span></div>
+              <div className="camera-screen">
+                <canvas ref={feed} width={640} height={360} aria-label="Virtual forward-facing underwater camera feed"/>
+                {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
+                <span className="camera-label">CAM 01</span>
+                <svg className="camera-crosshair" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 5v7m0 6v7M5 15h7m6 0h7" stroke="currentColor" strokeWidth="1.3" fill="none"/></svg>
+              </div>
+              <div className="camera-meta"><span>640 × 360</span><span>Raw feed · 8 fps max</span></div>
+              <div className="camera-actions"><button aria-pressed={!cameraEnabled} onClick={()=>setCameraEnabled(v=>!v)}>{cameraEnabled?'Pause feed':'Resume feed'}</button><button disabled={!cameraReady} onClick={saveFrame}>Save frame</button></div>
+            </section>
             <section className="panel control"><div className="panel-head"><h2>Environment</h2></div><div className="control-body"><label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label><input id="clarity" type="range" min="10" max="100" value={visibility} onChange={e=>setVisibility(Number(e.target.value))}/><div className="scale"><span>Murky</span><span>Clear</span></div><div className="legend"><span><i className="fish-dot"/> Robotic fish</span><span><i className="waste-dot"/> Debris</span><span><i className="rock-dot"/> Obstacles</span></div></div></section>
             <section className="panel control"><div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div><div className="control-body safety"><span>Obstacles <strong>{sceneCounts.obstacles}</strong></span><span>Safety stops <strong>{telemetry.stops}</strong></span><p className="hint">Simulated proximity and collision checks.</p></div></section>
           </aside>

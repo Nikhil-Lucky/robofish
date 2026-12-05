@@ -4,14 +4,17 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type Drive = 'idle' | 'forward' | 'reverse' | 'left' | 'right' | 'rise' | 'dive'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise'; drive: Drive }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise'; drive: Drive; cameraEnabled: boolean }
 export const sceneCounts = { waste: 8, obstacles: 9 }
 
-export function createOcean(host: HTMLDivElement, read: () => OceanSettings, report: (value: Telemetry) => void) {
+export function createOcean(host: HTMLDivElement, read: () => OceanSettings, report: (value: Telemetry) => void, feed: HTMLCanvasElement, onFirstFrame: () => void) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0b495d)
   scene.fog = new THREE.FogExp2(0x0b495d, 0.035)
   const camera = new THREE.PerspectiveCamera(53, 1, 0.1, 150)
+  const onboardCamera = new THREE.PerspectiveCamera(68, 16 / 9, 0.08, 60)
+  const feedContext = feed.getContext('2d', { alpha: false })
+  if (!feedContext) throw new Error('Camera canvas unavailable')
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 760 ? 1.35 : 1.75))
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -131,6 +134,38 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
   let frame=0, last=performance.now(), elapsed=0, reset=-1, view:ViewMode|undefined
   let stops=0, blocked=false, reportClock=1
   const target=new THREE.Vector3(), ahead=new THREE.Vector3(), offset=new THREE.Vector3()
+  const cameraNose = new THREE.Vector3(), cameraAim = new THREE.Vector3()
+  const viewport = new THREE.Vector4(), bufferSize = new THREE.Vector2(), renderSize = new THREE.Vector2()
+  let lastCapture = -Infinity, hasFrame = false
+  // Capture real scene pixels from a second viewpoint using the same WebGL renderer.
+  // A limited capture cadence keeps GPU load manageable, especially on mobile.
+  function captureCamera(now: number) {
+    if (now - lastCapture < 125) return
+    lastCapture = now
+    renderer.getSize(renderSize)
+    renderer.getDrawingBufferSize(bufferSize)
+    renderer.getViewport(viewport)
+    const width = Math.max(1, Math.min(renderSize.x, Math.floor(renderSize.y * 16 / 9), 640))
+    const height = Math.max(1, Math.floor(width * 9 / 16))
+    const pixelRatio = renderer.getPixelRatio()
+    const pixelWidth = Math.min(bufferSize.x, Math.max(1, Math.floor(width * pixelRatio)))
+    const pixelHeight = Math.min(bufferSize.y, Math.max(1, Math.floor(height * pixelRatio)))
+    if (pixelWidth < 2 || pixelHeight < 2) return
+    onboardCamera.aspect = pixelWidth / pixelHeight
+    onboardCamera.updateProjectionMatrix()
+    fish.updateMatrixWorld(true)
+    onboardCamera.position.copy(fish.localToWorld(cameraNose.set(0, .05, 1.92)))
+    onboardCamera.lookAt(fish.localToWorld(cameraAim.set(0, -1.15, 5.4)))
+    renderer.setViewport(0, 0, width, height)
+    try {
+      renderer.render(scene, onboardCamera)
+      // Canvas coordinates start at the top, while a WebGL viewport starts at the bottom.
+      feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
+      if (!hasFrame) { hasFrame = true; onFirstFrame() }
+    } finally {
+      renderer.setViewport(viewport)
+    }
+  }
   function animate(now:number) {
     const dt=Math.min(Math.max(0,(now-last)/1000),.05);last=now;elapsed+=dt;reportClock+=dt
     const s=read()
@@ -171,7 +206,7 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
       ahead.set(0,0,3).applyQuaternion(fish.quaternion).add(fish.position)
       camera.position.lerp(offset,.075);target.copy(controls.target).lerp(ahead,.1);controls.target.copy(target)
     }
-    controls.update();renderer.render(scene,camera);frame=requestAnimationFrame(animate)
+    controls.update();if(s.cameraEnabled)captureCamera(now);renderer.render(scene,camera);frame=requestAnimationFrame(animate)
   }
   frame=requestAnimationFrame(animate)
   return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();const materials=new Set<THREE.Material>();const geometries=new Set<THREE.BufferGeometry>();scene.traverse(o=>{if(o instanceof THREE.Mesh||o instanceof THREE.Points){geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m)}});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());renderer.dispose();renderer.domElement.remove()}
