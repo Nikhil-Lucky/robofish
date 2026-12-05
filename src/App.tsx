@@ -7,12 +7,19 @@ import DetectionPanel from './DetectionPanel'
 import NavigationPanel from './NavigationPanel'
 import './App.css'
 
-const views: { id: ViewMode; label: string }[] = [{ id: 'orbit', label: 'Orbit' }, { id: 'follow', label: 'Follow' }, { id: 'top', label: 'Top' }]
-const keys: Record<string, Drive> = { w:'forward', s:'reverse', a:'left', d:'right', q:'rise', e:'dive' }
+const views: { id: ViewMode; label: string }[] = [
+  { id: 'orbit', label: 'Orbit' },
+  { id: 'follow', label: 'Follow' },
+  { id: 'top', label: 'Top' },
+]
+const keys: Record<string, Drive> = { w: 'forward', s: 'reverse', a: 'left', d: 'right', q: 'rise', e: 'dive' }
 const moves: { id: Drive; label: string; glyph: string; key: string }[] = [
-  {id:'forward',label:'Forward',glyph:'↑',key:'W'}, {id:'left',label:'Turn left',glyph:'↶',key:'A'},
-  {id:'reverse',label:'Reverse',glyph:'↓',key:'S'}, {id:'right',label:'Turn right',glyph:'↷',key:'D'},
-  {id:'rise',label:'Ascend',glyph:'⇡',key:'Q'}, {id:'dive',label:'Descend',glyph:'⇣',key:'E'},
+  { id: 'forward', label: 'Forward', glyph: '↑', key: 'W' },
+  { id: 'left', label: 'Turn left', glyph: '↶', key: 'A' },
+  { id: 'reverse', label: 'Reverse', glyph: '↓', key: 'S' },
+  { id: 'right', label: 'Turn right', glyph: '↷', key: 'D' },
+  { id: 'rise', label: 'Ascend', glyph: '⇡', key: 'Q' },
+  { id: 'dive', label: 'Descend', glyph: '⇣', key: 'E' },
 ]
 const initial: Telemetry = { depth: 9.2, speed: 0, clearance: null, blocked: false, stops: 0 }
 
@@ -35,6 +42,7 @@ function App() {
   const lastStats = useRef(-Infinity)
   const feed = useRef<HTMLCanvasElement>(null)
   const enhancedFeed = useRef<HTMLCanvasElement>(null)
+
   useEffect(() => {
     visionRef.current = vision
     if (frameReady.current && feed.current && enhancedFeed.current) {
@@ -42,9 +50,13 @@ function App() {
       catch (error) { console.error('Frame enhancement failed', error) }
     }
   }, [vision])
+
   const host = useRef<HTMLDivElement>(null)
-  const settings = useRef<OceanSettings>({ running:false, visibility:85, view:'orbit', reset:0, mode:'manual', drive:'idle', cameraEnabled:true })
-  useEffect(() => { settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled } }, [running, visibility, view, reset, mode, drive, cameraEnabled])
+  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: 'idle', cameraEnabled: true })
+  useEffect(() => {
+    settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled }
+  }, [running, visibility, view, reset, mode, drive, cameraEnabled])
+
   useEffect(() => {
     const node = host.current
     const cameraCanvas = feed.current
@@ -52,14 +64,29 @@ function App() {
     if (!node || !cameraCanvas || !enhancedCanvas) return
     frameReady.current = false
     lastStats.current = -Infinity
-    try { return createOcean(node, () => settings.current, setTelemetry, cameraCanvas, () => { frameReady.current = true; setCameraReady(true) }, () => {
-      try {
-        const stats = processCameraFrame(cameraCanvas, enhancedCanvas, visionRef.current)
-        const now = performance.now()
-        if (stats && now-lastStats.current >= 500) { lastStats.current=now; setVisionStats(stats); setVisionError(false) }
-      } catch (error) { console.error('Frame enhancement failed', error); setVisionError(true) }
-    }) }
-    catch (error) {
+    try {
+      return createOcean(
+        node,
+        () => settings.current,
+        setTelemetry,
+        cameraCanvas,
+        () => { frameReady.current = true; setCameraReady(true) },
+        () => {
+          try {
+            const stats = processCameraFrame(cameraCanvas, enhancedCanvas, visionRef.current)
+            const now = performance.now()
+            if (stats && now - lastStats.current >= 500) {
+              lastStats.current = now
+              setVisionStats(stats)
+              setVisionError(false)
+            }
+          } catch (error) {
+            console.error('Frame enhancement failed', error)
+            setVisionError(true)
+          }
+        },
+      )
+    } catch (error) {
       console.error('RoboFish WebGL initialization failed', error)
       const fallback = document.createElement('p')
       fallback.className = 'webgl-error'
@@ -68,6 +95,7 @@ function App() {
       return () => fallback.remove()
     }
   }, [])
+
   useEffect(() => {
     function down(event: KeyboardEvent) {
       if (event.target instanceof HTMLElement && (event.target.matches('input, textarea, select') || event.target.isContentEditable)) return
@@ -76,18 +104,41 @@ function App() {
     }
     function up(event: KeyboardEvent) {
       const command = keys[event.key.toLowerCase()]
-      if (command) setDrive(current => current === command ? 'idle' : current)
+      if (command) setDrive((current) => current === command ? 'idle' : current)
     }
     function stop() { setDrive('idle') }
-    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', stop)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', stop)
     document.addEventListener('visibilitychange', stop)
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', stop); document.removeEventListener('visibilitychange', stop) }
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', stop)
+      document.removeEventListener('visibilitychange', stop)
+    }
   }, [running, mode])
-  function resetScene() { setRunning(false); setDrive('idle'); setVisibility(85); setView('orbit'); setMode('manual'); setCameraEnabled(true); setVision(defaultVision); setCameraView('enhanced'); setReset(n => n + 1) }
-  function toggleRunning() { setDrive('idle'); setRunning(v => !v) }
+
+  function resetScene() {
+    setRunning(false)
+    setDrive('idle')
+    setVisibility(85)
+    setView('orbit')
+    setMode('manual')
+    setCameraEnabled(true)
+    setVision(defaultVision)
+    setCameraView('enhanced')
+    setReset((n) => n + 1)
+  }
+
+  function toggleRunning() {
+    setDrive('idle')
+    setRunning((v) => !v)
+  }
+
   function saveFrame(kind: 'raw' | 'enhanced') {
     const canvas = kind === 'raw' ? feed.current : enhancedFeed.current
-    canvas?.toBlob(blob => {
+    canvas?.toBlob((blob) => {
       if (!blob) return
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
@@ -99,61 +150,206 @@ function App() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, 'image/png')
   }
-  const status = !running ? 'Standby' : telemetry.blocked ? 'Safety stop' : mode === 'manual' ? 'Manual control' : mode === 'auto' ? telemetry.navigation?.status || 'Searching' : 'Preset cruise'
+
+  const status = !running
+    ? 'Standby'
+    : telemetry.blocked
+      ? 'Safety stop'
+      : mode === 'manual'
+        ? 'Manual control'
+        : mode === 'auto'
+          ? telemetry.navigation?.status || 'Searching'
+          : 'Preset cruise'
+
   return (
     <div className="app-shell">
-      <header className="topbar"><div className="brand"><div className="brand-icon"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M6 20 2 13v14l4-7Zm1 0c6-11 19-11 28 0-9 11-22 11-28 0Z" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round"/><circle cx="27" cy="18" r="2" fill="currentColor"/><path d="M17 11l5-5 4 7M17 29l5 5 4-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><strong>Robo<span>Fish</span></strong></div><span className="simulation-tag"><i/> Simulation</span></header>
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-icon">
+            <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+              <path d="M6 20 2 13v14l4-7Zm1 0c6-11 19-11 28 0-9 11-22 11-28 0Z" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" />
+              <circle cx="27" cy="18" r="2" fill="currentColor" />
+              <path d="M17 11l5-5 4 7M17 29l5 5 4-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </div>
+          <strong>Robo<span>Fish</span></strong>
+        </div>
+        <span className="simulation-tag"><i /> Simulation</span>
+      </header>
+
       <main>
-        <section className="intro"><h1>Mission Control</h1><p>Autonomous underwater waste detection &amp; collection</p></section>
-        <section className="metrics" aria-label="Simulation telemetry">
-          {[['Depth',telemetry.depth.toFixed(1),'m'],['Speed',telemetry.speed.toFixed(1),'m/s'],['Waste in scene',String(sceneCounts.waste),'items'],['Clearance',telemetry.clearance === null ? '—' : telemetry.clearance.toFixed(1),'m']].map(([label,value,unit]) => <article className="metric" key={label}><span>{label}</span><div><strong>{value}</strong><small>{unit}</small></div></article>)}
+        <section className="intro">
+          <h1>Mission Control</h1>
+          <p>Autonomous underwater waste detection, navigation and collection demo</p>
         </section>
+
+        <section className="metrics" aria-label="Simulation telemetry">
+          {[
+            ['Depth', telemetry.depth.toFixed(1), 'm'],
+            ['Speed', telemetry.speed.toFixed(1), 'm/s'],
+            ['Waste in scene', String(sceneCounts.waste), 'items'],
+            ['Clearance', telemetry.clearance === null ? '—' : telemetry.clearance.toFixed(1), 'm'],
+          ].map(([label, value, unit]) => (
+            <article className="metric" key={label}>
+              <span>{label}</span>
+              <div><strong>{value}</strong><small>{unit}</small></div>
+            </article>
+          ))}
+        </section>
+
         <div className="workspace">
-          <section className="panel simulation">
-            <div className="panel-head"><h2>Underwater environment</h2><span className={`status ${telemetry.blocked && running ? 'warning' : running ? 'active' : ''}`}><i/>{status}</span></div>
-            <div className="viewport"><div ref={host} className="ocean"/><div className="view-label">{views.find(v=>v.id===view)?.label} view</div>{view !== 'follow' && <div className="scene-note">Drag to rotate <span className="desktop-hint">· Scroll to zoom</span><span className="touch-hint">· Pinch to zoom</span></div>}</div>
-            <div className="toolbar"><div className="actions"><button className="primary" onClick={toggleRunning}>{running ? 'Ⅱ  Pause' : '▶  Start'}</button><button onClick={resetScene}>↺ Reset</button></div><div className="views" role="group" aria-label="Camera view">{views.map(v=><button key={v.id} aria-pressed={view===v.id} onClick={()=>setView(v.id)}>{v.label}</button>)}</div></div>
-          </section>
-          <aside className="side">
-            <section className="panel control"><div className="panel-head"><h2>Movement</h2></div><div className="control-body">
-              <div className="mode-switch" role="group" aria-label="Movement mode">{(['manual','auto','cruise'] as const).map(m=><button key={m} aria-pressed={mode===m} onClick={()=>{setDrive('idle');setMode(m)}}>{m==='manual'?'Manual':m==='auto'?'Auto':'Cruise'}</button>)}</div>
-              {mode === 'manual' ? <><div className="drive-grid" role="group" aria-label="Fish movement controls">{moves.map(m=><button key={m.id} className={`drive-${m.id}`} disabled={!running} data-held={drive===m.id} aria-label={m.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setDrive(m.id)}} onPointerUp={()=>setDrive(current=>current===m.id?'idle':current)} onPointerCancel={()=>setDrive('idle')} onLostPointerCapture={()=>setDrive(current=>current===m.id?'idle':current)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive(m.id)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive('idle')}}} onBlur={()=>setDrive(current=>current===m.id?'idle':current)}><span aria-hidden="true">{m.glyph}</span><small>{m.label}</small><kbd>{m.key}</kbd></button>)}</div><p className="hint">{running?'Hold a control to move.':'Start the simulation to move.'}</p></> : <p className="hint cruise-hint">{mode==='auto'?'Searches, plans safe paths and approaches debris using simulated sensors.':'Follows a preset curved route with collision protection.'}</p>}
-            </div></section>
-            <NavigationPanel data={telemetry.navigation} active={mode==='auto'&&running} blocked={telemetry.blocked}/>
-            <section className="panel camera-panel">
-              <div className="panel-head"><h2>Onboard camera</h2><span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i/>{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span></div>
-              <div className="vision-tabs" role="group" aria-label="Camera output">{(['raw','enhanced','compare'] as const).map(v=><button key={v} aria-pressed={cameraView===v} onClick={()=>setCameraView(v)}>{v==='raw'?'Raw':v==='enhanced'?'Enhanced':'Compare'}</button>)}</div>
+          <div className="hero-grid">
+            <section className="panel simulation hero-panel">
+              <div className="panel-head">
+                <h2>Underwater environment</h2>
+                <span className={`status ${telemetry.blocked && running ? 'warning' : running ? 'active' : ''}`}><i />{status}</span>
+              </div>
+              <div className="viewport viewport-large">
+                <div ref={host} className="ocean" />
+                <div className="view-label">{views.find((v) => v.id === view)?.label} view</div>
+                {view !== 'follow' && (
+                  <div className="scene-note">
+                    Drag to rotate
+                    <span className="desktop-hint"> · Scroll to zoom</span>
+                    <span className="touch-hint"> · Pinch to zoom</span>
+                  </div>
+                )}
+              </div>
+              <div className="toolbar">
+                <div className="actions">
+                  <button className="primary" onClick={toggleRunning}>{running ? 'Ⅱ Pause' : '▶ Start'}</button>
+                  <button onClick={resetScene}>↺ Reset</button>
+                </div>
+                <div className="views" role="group" aria-label="Camera view">
+                  {views.map((v) => <button key={v.id} aria-pressed={view === v.id} onClick={() => setView(v.id)}>{v.label}</button>)}
+                </div>
+              </div>
+            </section>
+
+            <section className="panel control movement-panel">
+              <div className="panel-head"><h2>Movement</h2></div>
+              <div className="control-body">
+                <div className="mode-switch" role="group" aria-label="Movement mode">
+                  {(['manual', 'auto', 'cruise'] as const).map((m) => (
+                    <button key={m} aria-pressed={mode === m} onClick={() => { setDrive('idle'); setMode(m) }}>
+                      {m === 'manual' ? 'Manual' : m === 'auto' ? 'Auto' : 'Cruise'}
+                    </button>
+                  ))}
+                </div>
+                {mode === 'manual' ? (
+                  <>
+                    <div className="drive-grid" role="group" aria-label="Fish movement controls">
+                      {moves.map((m) => (
+                        <button
+                          key={m.id}
+                          className={`drive-${m.id}`}
+                          disabled={!running}
+                          data-held={drive === m.id}
+                          aria-label={m.label}
+                          onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrive(m.id) }}
+                          onPointerUp={() => setDrive((current) => current === m.id ? 'idle' : current)}
+                          onPointerCancel={() => setDrive('idle')}
+                          onLostPointerCapture={() => setDrive((current) => current === m.id ? 'idle' : current)}
+                          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setDrive(m.id) } }}
+                          onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setDrive('idle') } }}
+                          onBlur={() => setDrive((current) => current === m.id ? 'idle' : current)}
+                        >
+                          <span aria-hidden="true">{m.glyph}</span>
+                          <small>{m.label}</small>
+                          <kbd>{m.key}</kbd>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="hint">Hold a control or use W A S D Q E.</p>
+                  </>
+                ) : (
+                  <p className="hint cruise-hint">{mode === 'auto' ? 'Searches, plans safe paths and approaches debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                )}
+              </div>
+            </section>
+          </div>
+
+          <div className="support-grid">
+            <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} />
+
+            <section className="panel camera-panel full-span-mobile">
+              <div className="panel-head">
+                <h2>Onboard camera</h2>
+                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span>
+              </div>
+              <div className="vision-tabs" role="group" aria-label="Camera output">
+                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
+                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
+                ))}
+              </div>
               <div className="vision-frames">
-                <div className="camera-screen" hidden={cameraView==='enhanced'}>
-                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame"/>
+                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
+                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
                   {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
                   <span className="camera-label">RAW</span>
                 </div>
-                <div className="camera-screen" hidden={cameraView==='raw'}>
-                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame"/>
-                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError?'Enhancement unavailable':'Waiting for camera frame'}</span>}
+                <div className="camera-screen" hidden={cameraView === 'raw'}>
+                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
+                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
                   <span className="camera-label">ENHANCED</span>
                 </div>
               </div>
               <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '—'}</span></div>
-              <div className="camera-actions"><button aria-pressed={!cameraEnabled} onClick={()=>setCameraEnabled(v=>!v)}>{cameraEnabled?'Pause feed':'Resume feed'}</button><button disabled={!cameraReady} onClick={()=>saveFrame('raw')}>Save raw</button><button disabled={!cameraReady || visionError} onClick={()=>saveFrame('enhanced')}>Save enhanced</button></div>
-            </section>
-            <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} key={reset}/>
-            <section className="panel vision-panel">
-              <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError?'Unavailable':!cameraEnabled?'Paused':visionStats?'Active':'Waiting'}</span></div>
-              <div className="control-body">
-                <div className="vision-options">{([{id:'correction',label:'Colour correction'},{id:'denoise',label:'Noise reduction'},{id:'contrast',label:'Contrast enhancement'}] as const).map(option=><label className="vision-toggle" key={option.id}><span>{option.label}</span><input type="checkbox" checked={vision[option.id]} onChange={e=>setVision(v=>({...v,[option.id]:e.target.checked}))}/></label>)}</div>
-                <label htmlFor="vision-strength">Enhancement strength <strong>{vision.strength}%</strong></label><input id="vision-strength" type="range" min="0" max="100" value={vision.strength} onChange={e=>setVision(v=>({...v,strength:Number(e.target.value)}))}/>
-                <button className="vision-reset" onClick={()=>setVision(defaultVision)}>Reset enhancement</button>
+              <div className="camera-actions">
+                <button aria-pressed={!cameraEnabled} onClick={() => setCameraEnabled((v) => !v)}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
+                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
+                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
             </section>
-            <section className="panel control"><div className="panel-head"><h2>Environment</h2></div><div className="control-body"><label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label><input id="clarity" type="range" min="10" max="100" value={visibility} onChange={e=>setVisibility(Number(e.target.value))}/><div className="scale"><span>Murky</span><span>Clear</span></div><div className="legend"><span><i className="fish-dot"/> Robotic fish</span><span><i className="waste-dot"/> Debris</span><span><i className="rock-dot"/> Obstacles</span></div></div></section>
-            <section className="panel control"><div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div><div className="control-body safety"><span>Obstacles <strong>{sceneCounts.obstacles}</strong></span><span>Safety stops <strong>{telemetry.stops}</strong></span><p className="hint">Simulated proximity and collision checks.</p></div></section>
-          </aside>
+
+            <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} key={reset} />
+
+            <section className="panel vision-panel">
+              <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
+              <div className="control-body">
+                <div className="vision-options">
+                  {([
+                    { id: 'correction', label: 'Colour correction' },
+                    { id: 'denoise', label: 'Noise reduction' },
+                    { id: 'contrast', label: 'Contrast enhancement' },
+                  ] as const).map((option) => (
+                    <label className="vision-toggle" key={option.id}>
+                      <span>{option.label}</span>
+                      <input type="checkbox" checked={vision[option.id]} onChange={(e) => setVision((v) => ({ ...v, [option.id]: e.target.checked }))} />
+                    </label>
+                  ))}
+                </div>
+                <label htmlFor="vision-strength">Enhancement strength <strong>{vision.strength}%</strong></label>
+                <input id="vision-strength" type="range" min="0" max="100" value={vision.strength} onChange={(e) => setVision((v) => ({ ...v, strength: Number(e.target.value) }))} />
+                <button className="vision-reset" onClick={() => setVision(defaultVision)}>Reset enhancement</button>
+              </div>
+            </section>
+
+            <section className="panel control">
+              <div className="panel-head"><h2>Environment</h2></div>
+              <div className="control-body">
+                <label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label>
+                <input id="clarity" type="range" min="10" max="100" value={visibility} onChange={(e) => setVisibility(Number(e.target.value))} />
+                <div className="scale"><span>Murky</span><span>Clear</span></div>
+                <div className="legend"><span><i className="fish-dot" /> Robotic fish</span><span><i className="waste-dot" /> Debris</span><span><i className="rock-dot" /> Obstacles</span></div>
+              </div>
+            </section>
+
+            <section className="panel control">
+              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
+              <div className="control-body safety">
+                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
+                <span>Safety stops <strong>{telemetry.stops}</strong></span>
+                <p className="hint">Simulated proximity and collision checks.</p>
+              </div>
+            </section>
+          </div>
         </div>
+
         <footer><span>RoboFish · DSATM</span><span>Simulated hardware · Sensor-guided navigation</span></footer>
       </main>
     </div>
   )
 }
+
 export default App
