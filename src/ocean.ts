@@ -2,16 +2,18 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number }
+export type Drive = 'idle' | 'forward' | 'reverse' | 'left' | 'right' | 'rise' | 'dive'
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise'; drive: Drive }
 export const sceneCounts = { waste: 8, obstacles: 9 }
 
-export function createOcean(host: HTMLDivElement, read: () => OceanSettings) {
+export function createOcean(host: HTMLDivElement, read: () => OceanSettings, report: (value: Telemetry) => void) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0b495d)
   scene.fog = new THREE.FogExp2(0x0b495d, 0.035)
   const camera = new THREE.PerspectiveCamera(53, 1, 0.1, 150)
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 760 ? 1.35 : 1.75))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.35
@@ -22,7 +24,7 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings) {
   controls.maxDistance = 46
   controls.maxPolarAngle = Math.PI * 0.49
   controls.target.set(0, 1.5, 0)
-  camera.position.set(17, 13, 22)
+  camera.position.set(13, 9, 18)
   controls.update()
   scene.add(new THREE.HemisphereLight(0xa5eaff, 0x415c4a, 2.4))
   const sun = new THREE.DirectionalLight(0xb7edff, 2.6)
@@ -114,21 +116,56 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings) {
   const particles=new Float32Array(420*3)
   for(let i=0;i<420;i++){particles[3*i]=(rand()-.5)*52;particles[3*i+1]=rand()*12;particles[3*i+2]=(rand()-.5)*52}
   const pgeo=new THREE.BufferGeometry();pgeo.setAttribute('position',new THREE.BufferAttribute(particles,3));const plankton=new THREE.Points(pgeo,new THREE.PointsMaterial({color:0xb5e9e4,size:.045,transparent:true,opacity:.62,depthWrite:false}));scene.add(plankton)
+  // Conservative sphere bounds enclose the fish, including the moving tail.
+  // Static rock bounds are derived from the rendered rock geometry and scale.
+  const hullRadius = 2.5
+  const obstacles = rocks.map(([x,z,r]) => ({ center: new THREE.Vector3(x,r*.48,z), radius:r*1.25 }))
+  const proposed = new THREE.Vector3()
+  function clearance(position: THREE.Vector3) {
+    return Math.min(...obstacles.map(o => position.distanceTo(o.center) - o.radius - hullRadius))
+  }
+  fish.position.set(0, 2.8, 2.6)
+  fish.rotation.y = Math.PI / 2
   const resize=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix()}
   const observer=new ResizeObserver(resize);observer.observe(host);resize()
-  let frame=0, last=performance.now(), swim=0, elapsed=0, reset=-1, view:ViewMode|undefined
+  let frame=0, last=performance.now(), elapsed=0, reset=-1, view:ViewMode|undefined
+  let stops=0, blocked=false, reportClock=1
   const target=new THREE.Vector3(), ahead=new THREE.Vector3(), offset=new THREE.Vector3()
   function animate(now:number) {
-    const dt=Math.min((now-last)/1000,.05);last=now;elapsed+=dt
+    const dt=Math.min(Math.max(0,(now-last)/1000),.05);last=now;elapsed+=dt;reportClock+=dt
     const s=read()
-    if(s.reset!==reset){reset=s.reset;swim=0;view=undefined}
-    if(s.running)swim+=dt*.24
-    fish.position.set(Math.sin(swim)*3.3,2.05+Math.sin(swim*2)*.28,Math.cos(swim)*2.6)
-    fish.rotation.y=Math.atan2(3.3*Math.cos(swim),-2.6*Math.sin(swim));tail.rotation.y=s.running?Math.sin(elapsed*8)*.42:0
+    if(s.reset!==reset){reset=s.reset;fish.position.set(0,2.8,2.6);fish.rotation.y=Math.PI/2;stops=0;blocked=false;view=undefined;reportClock=1}
+    let speed=0
+    let nextBlocked=false
+    let turning=false
+    if(s.running){
+      const command=s.mode==='cruise'?'forward':s.drive
+      if(s.mode==='cruise'){fish.rotation.y+=dt*.56;turning=true}
+      if(command==='left'||command==='right'){fish.rotation.y+=(command==='left'?1:-1)*dt*1.55;turning=true}
+      const thrust=command==='forward'? (s.mode==='cruise'?1.8:2.2) : command==='reverse'?-1.4:0
+      const vertical=command==='rise'?1.3:command==='dive'?-1.3:0
+      if(thrust||vertical){
+        proposed.copy(fish.position)
+        proposed.x+=Math.sin(fish.rotation.y)*thrust*dt
+        proposed.z+=Math.cos(fish.rotation.y)*thrust*dt
+        proposed.y+=vertical*dt
+        // Reject intersections and tank limits. Allow retreat if starting inside a bound.
+        const nextClearance=clearance(proposed), oldClearance=clearance(fish.position)
+        const inside=proposed.y>=hullRadius && proposed.y<=12-hullRadius && Math.abs(proposed.x)<=26 && Math.abs(proposed.z)<=26
+        if(inside && (nextClearance>=0 || nextClearance>oldClearance+1e-6)){
+          speed=dt>0?fish.position.distanceTo(proposed)/dt:0;fish.position.copy(proposed)
+        }else{nextBlocked=true}
+      }
+    }
+    if(nextBlocked&&!blocked){stops++;reportClock=1}
+    if(nextBlocked!==blocked)reportClock=1
+    blocked=nextBlocked
+    tail.rotation.y=s.running&&(speed>0||turning)?Math.sin(elapsed*8)*.42:0
+    if(reportClock>=.12){reportClock=0;report({depth:12-fish.position.y,speed,clearance:Math.max(0,clearance(fish.position)),blocked,stops})}
     for(let i=0;i<plants.length;i++)plants[i].rotation.z=Math.sin(elapsed*1.1+i)*.07
     plankton.position.y=Math.sin(elapsed*.19)*.4
     if(scene.fog instanceof THREE.FogExp2)scene.fog.density=.017+(100-s.visibility)*.0012
-    if(view!==s.view){view=s.view;controls.enabled=view!=='follow';if(view==='orbit'){camera.position.set(17,13,22);controls.target.set(0,1.5,0)}else if(view==='top'){camera.position.set(0,32,.01);controls.target.set(0,0,0)}}
+    if(view!==s.view){view=s.view;controls.enabled=view!=='follow';if(view==='orbit'){camera.position.set(13,9,18);controls.target.copy(fish.position)}else if(view==='top'){camera.position.set(0,32,.01);controls.target.set(0,0,0)}}
     if(view==='follow'){
       offset.set(0,3.1,-6.8).applyQuaternion(fish.quaternion).add(fish.position)
       ahead.set(0,0,3).applyQuaternion(fish.quaternion).add(fish.position)
