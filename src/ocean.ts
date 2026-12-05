@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { Navigator } from './navigation'
+import type { NavigationSnapshot } from './navigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type Drive = 'idle' | 'forward' | 'reverse' | 'left' | 'right' | 'rise' | 'dive'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise'; drive: Drive; cameraEnabled: boolean }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: Drive; cameraEnabled: boolean }
 export const sceneCounts = { waste: 8, obstacles: 9 }
 
 export function createOcean(host: HTMLDivElement, read: () => OceanSettings, report: (value: Telemetry) => void, feed: HTMLCanvasElement, onFirstFrame: () => void, onFrame?: () => void) {
@@ -123,6 +125,9 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
   // Static rock bounds are derived from the rendered rock geometry and scale.
   const hullRadius = 2.5
   const obstacles = rocks.map(([x,z,r]) => ({ center: new THREE.Vector3(x,r*.48,z), radius:r*1.25 }))
+  const cruiseY = 2.8
+  const navBarriers = obstacles.map(o => ({x:o.center.x,z:o.center.z,radius:Math.sqrt(Math.max(0,(o.radius+hullRadius)**2-(cruiseY-o.center.y)**2))+.12}))
+  const navigator = new Navigator(navBarriers, obstacles.map(o=>({x:o.center.x,z:o.center.z,radius:o.radius})),litterPositions.map(([x,z],id)=>({x,z,id,label:['Plastic bottle','Can','Plastic bag'][id%3]})))
   const proposed = new THREE.Vector3()
   function clearance(position: THREE.Vector3) {
     return Math.min(...obstacles.map(o => position.distanceTo(o.center) - o.radius - hullRadius))
@@ -133,6 +138,7 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
   const observer=new ResizeObserver(resize);observer.observe(host);resize()
   let frame=0, last=performance.now(), elapsed=0, reset=-1, view:ViewMode|undefined
   let stops=0, blocked=false, reportClock=1
+  let lastMode: OceanSettings["mode"] | undefined
   const target=new THREE.Vector3(), ahead=new THREE.Vector3(), offset=new THREE.Vector3()
   const cameraNose = new THREE.Vector3(), cameraAim = new THREE.Vector3()
   const viewport = new THREE.Vector4(), bufferSize = new THREE.Vector2(), renderSize = new THREE.Vector2()
@@ -170,11 +176,29 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
   function animate(now:number) {
     const dt=Math.min(Math.max(0,(now-last)/1000),.05);last=now;elapsed+=dt;reportClock+=dt
     const s=read()
-    if(s.reset!==reset){reset=s.reset;fish.position.set(0,2.8,2.6);fish.rotation.y=Math.PI/2;stops=0;blocked=false;view=undefined;reportClock=1}
+    if(s.reset!==reset){reset=s.reset;fish.position.set(0,2.8,2.6);fish.rotation.y=Math.PI/2;stops=0;blocked=false;view=undefined;reportClock=1;navigator.reset();lastMode=undefined}
+    if(lastMode!==s.mode){navigator.interrupt();lastMode=s.mode;reportClock=1}
     let speed=0
     let nextBlocked=false
     let turning=false
-    if(s.running){
+    if(s.running && s.mode==='auto'){
+      proposed.copy(fish.position)
+      if(Math.abs(fish.position.y-cruiseY)>.001){
+        proposed.y+=Math.sign(cruiseY-fish.position.y)*Math.min(Math.abs(cruiseY-fish.position.y),dt*1.3)
+      }else{
+        const action=navigator.update(fish.position,fish.rotation.y,dt,s.visibility)
+        turning=Math.abs(action.heading-fish.rotation.y)>.00001
+        fish.rotation.y=action.heading
+        proposed.x+=Math.sin(fish.rotation.y)*action.speed*dt
+        proposed.z+=Math.cos(fish.rotation.y)*action.speed*dt
+      }
+      const moved=fish.position.distanceTo(proposed)
+      if(moved>0){
+        const oldClearance=clearance(fish.position),nextClearance=clearance(proposed)
+        if(nextClearance>=0||nextClearance>oldClearance+1e-6){speed=dt>0?moved/dt:0;fish.position.copy(proposed);navigator.addDistance(moved)}
+        else{nextBlocked=true;navigator.blocked()}
+      }
+    }else if(s.running){
       const command=s.mode==='cruise'?'forward':s.drive
       if(s.mode==='cruise'){fish.rotation.y+=dt*.56;turning=true}
       if(command==='left'||command==='right'){fish.rotation.y+=(command==='left'?1:-1)*dt*1.55;turning=true}
@@ -197,7 +221,7 @@ export function createOcean(host: HTMLDivElement, read: () => OceanSettings, rep
     if(nextBlocked!==blocked)reportClock=1
     blocked=nextBlocked
     tail.rotation.y=s.running&&(speed>0||turning)?Math.sin(elapsed*8)*.42:0
-    if(reportClock>=.12){reportClock=0;report({depth:12-fish.position.y,speed,clearance:Math.max(0,clearance(fish.position)),blocked,stops})}
+    if(reportClock>=.12){reportClock=0;report({depth:12-fish.position.y,speed,clearance:Math.max(0,clearance(fish.position)),blocked,stops,navigation:navigator.snapshot(fish.position,fish.rotation.y)})}
     for(let i=0;i<plants.length;i++)plants[i].rotation.z=Math.sin(elapsed*1.1+i)*.07
     plankton.position.y=Math.sin(elapsed*.19)*.4
     if(scene.fog instanceof THREE.FogExp2)scene.fog.density=.017+(100-s.visibility)*.0012

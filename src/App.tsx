@@ -4,6 +4,7 @@ import type { Drive, OceanSettings, Telemetry, ViewMode } from './ocean'
 import { defaultVision, processCameraFrame } from './vision'
 import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
+import NavigationPanel from './NavigationPanel'
 import './App.css'
 
 const views: { id: ViewMode; label: string }[] = [{ id: 'orbit', label: 'Orbit' }, { id: 'follow', label: 'Follow' }, { id: 'top', label: 'Top' }]
@@ -19,7 +20,7 @@ function App() {
   const [running, setRunning] = useState(false)
   const [visibility, setVisibility] = useState(85)
   const [view, setView] = useState<ViewMode>('orbit')
-  const [mode, setMode] = useState<'manual' | 'cruise'>('manual')
+  const [mode, setMode] = useState<OceanSettings['mode']>('manual')
   const [drive, setDrive] = useState<Drive>('idle')
   const [reset, setReset] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
@@ -98,7 +99,7 @@ function App() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     }, 'image/png')
   }
-  const status = !running ? 'Standby' : telemetry.blocked ? 'Safety stop' : mode === 'manual' ? 'Manual control' : 'Preset cruise'
+  const status = !running ? 'Standby' : telemetry.blocked ? 'Safety stop' : mode === 'manual' ? 'Manual control' : mode === 'auto' ? telemetry.navigation?.status || 'Searching' : 'Preset cruise'
   return (
     <div className="app-shell">
       <header className="topbar"><div className="brand"><div className="brand-icon"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M6 20 2 13v14l4-7Zm1 0c6-11 19-11 28 0-9 11-22 11-28 0Z" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round"/><circle cx="27" cy="18" r="2" fill="currentColor"/><path d="M17 11l5-5 4 7M17 29l5 5 4-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg></div><strong>Robo<span>Fish</span></strong></div><span className="simulation-tag"><i/> Simulation</span></header>
@@ -115,9 +116,10 @@ function App() {
           </section>
           <aside className="side">
             <section className="panel control"><div className="panel-head"><h2>Movement</h2></div><div className="control-body">
-              <div className="mode-switch" role="group" aria-label="Movement mode">{(['manual','cruise'] as const).map(m=><button key={m} aria-pressed={mode===m} onClick={()=>{setDrive('idle');setMode(m)}}>{m==='manual'?'Manual':'Cruise'}</button>)}</div>
-              {mode === 'manual' ? <><div className="drive-grid" role="group" aria-label="Fish movement controls">{moves.map(m=><button key={m.id} className={`drive-${m.id}`} disabled={!running} data-held={drive===m.id} aria-label={m.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setDrive(m.id)}} onPointerUp={()=>setDrive(current=>current===m.id?'idle':current)} onPointerCancel={()=>setDrive('idle')} onLostPointerCapture={()=>setDrive(current=>current===m.id?'idle':current)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive(m.id)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive('idle')}}} onBlur={()=>setDrive(current=>current===m.id?'idle':current)}><span aria-hidden="true">{m.glyph}</span><small>{m.label}</small><kbd>{m.key}</kbd></button>)}</div><p className="hint">{running?'Hold a control to move.':'Start the simulation to move.'}</p></> : <p className="hint cruise-hint">Follows a preset curved route with collision protection. AI navigation is not connected.</p>}
+              <div className="mode-switch" role="group" aria-label="Movement mode">{(['manual','auto','cruise'] as const).map(m=><button key={m} aria-pressed={mode===m} onClick={()=>{setDrive('idle');setMode(m)}}>{m==='manual'?'Manual':m==='auto'?'Auto':'Cruise'}</button>)}</div>
+              {mode === 'manual' ? <><div className="drive-grid" role="group" aria-label="Fish movement controls">{moves.map(m=><button key={m.id} className={`drive-${m.id}`} disabled={!running} data-held={drive===m.id} aria-label={m.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);setDrive(m.id)}} onPointerUp={()=>setDrive(current=>current===m.id?'idle':current)} onPointerCancel={()=>setDrive('idle')} onLostPointerCapture={()=>setDrive(current=>current===m.id?'idle':current)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive(m.id)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();setDrive('idle')}}} onBlur={()=>setDrive(current=>current===m.id?'idle':current)}><span aria-hidden="true">{m.glyph}</span><small>{m.label}</small><kbd>{m.key}</kbd></button>)}</div><p className="hint">{running?'Hold a control to move.':'Start the simulation to move.'}</p></> : <p className="hint cruise-hint">{mode==='auto'?'Searches, plans safe paths and approaches debris using simulated sensors.':'Follows a preset curved route with collision protection.'}</p>}
             </div></section>
+            <NavigationPanel data={telemetry.navigation} active={mode==='auto'&&running} blocked={telemetry.blocked}/>
             <section className="panel camera-panel">
               <div className="panel-head"><h2>Onboard camera</h2><span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i/>{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span></div>
               <div className="vision-tabs" role="group" aria-label="Camera output">{(['raw','enhanced','compare'] as const).map(v=><button key={v} aria-pressed={cameraView===v} onClick={()=>setCameraView(v)}>{v==='raw'?'Raw':v==='enhanced'?'Enhanced':'Compare'}</button>)}</div>
@@ -149,7 +151,7 @@ function App() {
             <section className="panel control"><div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div><div className="control-body safety"><span>Obstacles <strong>{sceneCounts.obstacles}</strong></span><span>Safety stops <strong>{telemetry.stops}</strong></span><p className="hint">Simulated proximity and collision checks.</p></div></section>
           </aside>
         </div>
-        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · COCO detection · Collection pending</span></footer>
+        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · Sensor-guided navigation</span></footer>
       </main>
     </div>
   )
