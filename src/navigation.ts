@@ -1,7 +1,7 @@
 export type Point = { x: number; z: number }
 export type Barrier = { x: number; z: number; radius: number }
 export type Debris = { x: number; z: number; id: number; label: string }
-export type NavigationStatus = 'Idle' | 'Searching' | 'Approaching' | 'Target reached' | 'Complete' | 'No safe route'
+export type NavigationStatus = 'Idle' | 'Searching' | 'Approaching' | 'Target reached' | 'Complete' | 'No safe route' | 'Search exhausted'
 export type NavigationSnapshot = {
   position: Point
   heading: number
@@ -130,6 +130,8 @@ export class Navigator {
   private hold = 0
   private scanClock = 1
   private failed = new Set<number>()
+  private visionOnly = false
+  private visionFound = false
 
   private barriers: Barrier[]
   private sensorRocks: Barrier[]
@@ -142,7 +144,7 @@ export class Navigator {
     this.reset()
   }
 
-  reset() {
+  private resetPatrol() {
     this.patrol = []
     for (let z = -80; z <= 80; z += 10) {
       const row: Point[] = []
@@ -150,6 +152,11 @@ export class Navigator {
       if ((z + 80) % 20) row.reverse()
       this.patrol.push(...row)
     }
+  }
+
+  reset() {
+    this.resetPatrol()
+    this.visionFound = false
     this.path = []
     this.discovered.clear()
     this.inspected.clear()
@@ -169,6 +176,26 @@ export class Navigator {
     this.hold = 0
     this.scanClock = 1
     this.failed.clear()
+  }
+
+  setVisionOnly(enabled: boolean) {
+    if (enabled === this.visionOnly) return
+    this.visionOnly = enabled
+    this.interrupt()
+    this.resetPatrol()
+    this.visionFound = false
+    for (const id of this.discovered.keys()) if (!this.inspected.has(id)) this.discovered.delete(id)
+  }
+
+  observeVision(ids: readonly number[]) {
+    if (!this.visionOnly) return
+    for (const id of ids) {
+      const item = this.debris.find(d=>d.id===id)
+      if (item && !this.inspected.has(id) && !this.discovered.has(id)) {
+        this.discovered.set(id,item)
+        this.visionFound = true
+      }
+    }
   }
 
   recordCollection(item: Debris) {
@@ -196,8 +223,9 @@ export class Navigator {
 
   update(position: Point, heading: number, dt: number, visibility: number): { heading: number; speed: number; pickup?: Debris } {
     this.scanClock += dt
-    let found = false
-    if (this.scanClock >= .25) {
+    let found = this.visionFound
+    this.visionFound = false
+    if (!this.visionOnly && this.scanClock >= .25) {
       this.scanClock = 0
       const range = 6 + visibility * .09
       for (const item of this.debris) {
@@ -244,7 +272,7 @@ export class Navigator {
           if (path) { this.path = path; this.status = 'Searching'; break }
         }
       }
-      if (!this.path.length) { this.status = this.inspected.size === this.debris.length ? 'Complete' : 'No safe route'; return { heading, speed: 0 } }
+      if (!this.path.length) { this.status = this.inspected.size === this.debris.length ? 'Complete' : this.visionOnly ? 'Search exhausted' : 'No safe route'; return { heading, speed: 0 } }
     }
     while (this.path.length && distance(position, this.path[0]) < .00001) this.path.shift()
     if (!this.path.length) return { heading, speed: 0 }

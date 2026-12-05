@@ -11,11 +11,13 @@ import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from
 import type { NavigationSnapshot } from './navigation'
 import { appendWaterSample, sampleWater } from './waterQuality'
 import type { WaterSample } from './waterQuality'
+import { isFresh } from './visionNavigation'
+import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNavigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[] }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = 12
@@ -27,7 +29,8 @@ export function createOcean(
   report: (value: Telemetry) => void,
   feed: HTMLCanvasElement,
   onFirstFrame: () => void,
-  onFrame?: (view: OnboardView) => void,
+  onFrame?: (view: OnboardView, frame: VisionFrame | null) => void,
+  readEvidence?: () => VisionEvidence | null,
 ) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0b495d)
@@ -372,6 +375,37 @@ export function createOcean(
   const offset = new THREE.Vector3()
   const cameraNose = new THREE.Vector3()
   const cameraAim = new THREE.Vector3()
+  // Use the simulator's known geometry only for localization, never to manufacture AI detections.
+  const bottleBounds = litterMeshes.map((g,i) => debris[i].label==='Plastic bottle' ? new THREE.Box3().setFromObject(g) : null)
+  const corner = new THREE.Vector3()
+  const cameraSpace = new THREE.Vector3()
+  let lastEvidence: VisionEvidence | null = null
+  function projectWaste(now: number): VisionFrame | null {
+    const s = read()
+    if (!s.visionNavigation || !s.running || s.mode!=='auto' || collector.active) return null
+    onboardCamera.updateMatrixWorld(true)
+    const objects: ProjectedWaste[] = []
+    for (let id=0;id<bottleBounds.length;id++) {
+      const box = bottleBounds[id]
+      if (!box || collector.has(id) || !litterMeshes[id].visible) continue
+      const item = debris[id]
+      if (Math.hypot(item.x-fish.position.x,item.z-fish.position.z)>6+s.visibility*.09 || !segmentSafe(fish.position,item,sensorRocks)) continue
+      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity,valid=true
+      for (const x of [box.min.x,box.max.x]) for (const y of [box.min.y,box.max.y]) for (const z of [box.min.z,box.max.z]) {
+        corner.set(x,y,z)
+        cameraSpace.copy(corner).applyMatrix4(onboardCamera.matrixWorldInverse)
+        if (cameraSpace.z>=-onboardCamera.near) {valid=false;continue}
+        corner.project(onboardCamera)
+        left=Math.min(left,(corner.x+1)/2);right=Math.max(right,(corner.x+1)/2)
+        top=Math.min(top,(1-corner.y)/2);bottom=Math.max(bottom,(1-corner.y)/2)
+      }
+      if (!valid || right<=0 || bottom<=0 || left>=1 || top>=1) continue
+      left=Math.max(0,left);top=Math.max(0,top);right=Math.min(1,right);bottom=Math.min(1,bottom)
+      if (right-left<.005 || bottom-top<.005) continue
+      objects.push({id,label:item.label,x:left,y:top,w:right-left,h:bottom-top})
+    }
+    return {capturedAt:now,reset:s.reset,epoch:s.visionEpoch,objects}
+  }
   const collectionAnchor = new THREE.Vector3()
   const localPickup = new THREE.Vector3()
   const viewport = new THREE.Vector4()
@@ -419,7 +453,7 @@ export function createOcean(
       renderer.render(scene, onboardCamera)
       feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
       lastOnboardView = onboardView
-      onFrame?.(onboardView)
+      onFrame?.(onboardView, onboardView==='forward' ? projectWaste(now) : null)
       if (!hasFrame) { hasFrame = true; onFirstFrame() }
     } finally {
       renderer.setViewport(viewport)
@@ -442,6 +476,7 @@ export function createOcean(
       view = undefined
       reportClock = 1
       navigator.reset()
+      lastEvidence = null
       resetCollection()
       waterSamples = []
       waterClock = 1
@@ -450,6 +485,15 @@ export function createOcean(
       lastMode = undefined
     }
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
+
+    navigator.setVisionOnly(s.visionNavigation)
+    const evidence = readEvidence?.()
+    if (evidence && evidence!==lastEvidence) {
+      lastEvidence=evidence
+      if (s.visionNavigation && s.running && s.mode==='auto' && s.cameraEnabled && !collector.active && isFresh(evidence.frame,now,s.reset,s.visionEpoch)) {
+        navigator.observeVision(evidence.matches.map(m=>m.id))
+      }
+    }
 
     previousPosition.copy(fish.position)
     let speed = 0

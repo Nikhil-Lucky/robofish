@@ -11,6 +11,8 @@ import WaterQualityPanel from './WaterQualityPanel'
 import './collection.css'
 import './App.css'
 import './mission-layout.css'
+import type { VisionFrame, VisionEvidence } from './visionNavigation'
+import './vision-navigation.css'
 
 const views: { id: ViewMode; label: string }[] = [
   { id: 'orbit', label: 'Orbit' },
@@ -29,6 +31,21 @@ const moves: { id: Drive; label: string; glyph: string; key: string }[] = [
 const initial: Telemetry = { depth: 9.2, speed: 0, clearance: null, blocked: false, stops: 0 }
 
 function App() {
+  const [visionNavigation,setVisionNavigation] = useState(false)
+  const [visionEpoch,setVisionEpoch] = useState(0)
+  const visionFrame = useRef<VisionFrame | null>(null)
+  const evidence = useRef<VisionEvidence | null>(null)
+  const receiveEvidence = useCallback((value: VisionEvidence | null) => { evidence.current=value }, [])
+  function invalidateVision() {
+    visionFrame.current=null
+    evidence.current=null
+    setVisionEpoch(n=>n+1)
+  }
+  function changeNavigationSource(enabled: boolean) {
+    if (enabled===visionNavigation) return
+    invalidateVision()
+    setVisionNavigation(enabled)
+  }
   const [running, setRunning] = useState(false)
   const [visibility, setVisibility] = useState(85)
   const [view, setView] = useState<ViewMode>('orbit')
@@ -69,10 +86,10 @@ function App() {
   }, [vision])
 
   const host = useRef<HTMLDivElement>(null)
-  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0 })
+  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:false, visionEpoch:0 })
   useEffect(() => {
-    settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest }
-  }, [running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest])
+    settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest, visionNavigation, visionEpoch }
+  }, [running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest, visionNavigation, visionEpoch])
 
   useEffect(() => {
     const node = host.current
@@ -88,10 +105,12 @@ function App() {
         setTelemetry,
         cameraCanvas,
         () => { frameReady.current = true; setCameraReady(true) },
-        (capturedView) => {
+        (capturedView, capturedFrame) => {
           setOnboardView(capturedView)
+          visionFrame.current=null
           try {
             const stats = processCameraFrame(cameraCanvas, enhancedCanvas, visionRef.current)
+            if(stats) visionFrame.current=capturedFrame
             const now = performance.now()
             if (stats && now - lastStats.current >= 500) {
               lastStats.current = now
@@ -103,6 +122,7 @@ function App() {
             setVisionError(true)
           }
         },
+        () => evidence.current,
       )
     } catch (error) {
       console.error('RoboFish WebGL initialization failed', error)
@@ -148,6 +168,8 @@ function App() {
 
   function resetScene() {
     setRunning(false)
+    invalidateVision()
+    setVisionNavigation(false)
     clearInputs()
     setVisibility(85)
     setView('orbit')
@@ -159,6 +181,7 @@ function App() {
   }
 
   function toggleRunning() {
+    invalidateVision()
     clearInputs()
     setRunning((v) => !v)
   }
@@ -288,7 +311,7 @@ function App() {
               </div>
               <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '—'}</span></div>
               <div className="camera-actions">
-                <button aria-pressed={!cameraEnabled} onClick={() => setCameraEnabled((v) => !v)}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
+                <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
                 <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
                 <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
@@ -302,7 +325,7 @@ function App() {
               <div className="control-body">
                 <div className="mode-switch" role="group" aria-label="Movement mode">
                   {(['manual', 'auto', 'cruise'] as const).map((m) => (
-                    <button key={m} aria-pressed={mode === m} onClick={() => { clearInputs(); setMode(m) }}>
+                    <button key={m} aria-pressed={mode === m} onClick={() => { if (m!==mode) { invalidateVision(); clearInputs(); setMode(m) } }}>
                       {m === 'manual' ? 'Manual' : m === 'auto' ? 'Auto' : 'Cruise'}
                     </button>
                   ))}
@@ -334,16 +357,16 @@ function App() {
                     <p className="hint">Combine movement keys. Press C to collect nearby waste.</p>
                   </>
                 ) : (
-                  <p className="hint cruise-hint">{mode === 'auto' ? 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                  <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Searches for YOLO-matched bottles using simulated localization and obstacle sensors.' : 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
                 )}
               </div>
             </section>
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
-            <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} />
+            <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
 
             <WaterQualityPanel samples={telemetry.waterSamples} />
 
-            <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} key={reset} />
+            <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
 
             <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>

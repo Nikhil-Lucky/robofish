@@ -1,6 +1,6 @@
 import { NAV_BOUND, type NavigationSnapshot } from './navigation'
 
-export default function NavigationPanel({ data, active, blocked }: { data?: NavigationSnapshot; active: boolean; blocked: boolean }) {
+export default function NavigationPanel({ data, active, blocked, visionNavigation, onSourceChange }: { data?: NavigationSnapshot; active: boolean; blocked: boolean; visionNavigation:boolean; onSourceChange:(value:boolean)=>void }) {
   const position = data?.position ?? { x: 0, z: 2.6 }
   const path = [position, ...(data?.path ?? [])]
   const status = blocked ? 'Safety stop' : active ? data?.status ?? 'Searching' : 'Standby'
@@ -10,6 +10,10 @@ export default function NavigationPanel({ data, active, blocked }: { data?: Navi
     <section className="panel navigation-panel">
       <div className="panel-head"><h2>Autonomous navigation</h2><span className={`status ${active ? blocked ? 'warning' : 'active' : ''}`}><i />{status}</span></div>
       <div className="control-body">
+        <div className="mode-switch navigation-source" role="group" aria-label="Navigation target source">
+          <button type="button" aria-pressed={!visionNavigation} onClick={()=>onSourceChange(false)}>Sensor guided</button>
+          <button type="button" aria-pressed={visionNavigation} onClick={()=>onSourceChange(true)}>YOLO assisted</button>
+        </div>
         <div className="nav-map">
           <svg viewBox={`${-NAV_BOUND - 3} ${-NAV_BOUND - 3} ${NAV_BOUND * 2 + 6} ${NAV_BOUND * 2 + 6}`} role="img" aria-label="Top-down map of planned path, robot, detected debris and obstacle safety zones">
             {grid.map((n) => <g key={n} stroke="#234551" strokeWidth=".14"><path d={`M${n} ${-NAV_BOUND}V${NAV_BOUND} M${-NAV_BOUND} ${n}H${NAV_BOUND}`} /></g>)}
@@ -24,7 +28,7 @@ export default function NavigationPanel({ data, active, blocked }: { data?: Navi
         <div className="nav-metrics"><div><span>Located</span><strong>{data?.discovered.length ?? 0}</strong></div><div><span>Collected</span><strong>{data?.inspected.length ?? 0}</strong></div><div><span>Distance</span><strong>{(data?.distance ?? 0).toFixed(1)} m</strong></div></div>
         <div className="nav-target"><span>Target</span><strong>{data?.target?.label ?? '—'}</strong></div>
         <div className="nav-target"><span>Route plans</span><strong>{data?.plans ?? 0}</strong></div>
-        <p className="hint">A* navigation · simulated range and location sensing. Grey markers indicate collected items.</p>
+        <p className="hint">{visionNavigation?'Start detection and select Auto to search for recognized bottles. Positions and obstacle sensing are simulated; no sensor fallback for target discovery.':'A* navigation · simulated range and location sensing. Grey markers indicate collected items.'}</p>
         {blocked && active && <p className="hint">Switch to manual to clear the obstacle, then resume Auto.</p>}
       </div>
     </section>
