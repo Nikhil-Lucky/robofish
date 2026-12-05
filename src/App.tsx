@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createOcean, sceneCounts } from './ocean'
-import type { OceanSettings, Telemetry, ViewMode } from './ocean'
+import type { OceanSettings, OnboardView, Telemetry, ViewMode } from './ocean'
 import type { Drive } from './movement'
 import { defaultVision, processCameraFrame } from './vision'
 import type { VisionSettings, VisionStats } from './vision'
@@ -48,6 +48,7 @@ function App() {
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraReady, setCameraReady] = useState(false)
+  const [onboardView, setOnboardView] = useState<OnboardView>('forward')
   const [vision, setVision] = useState<VisionSettings>(defaultVision)
   const [cameraView, setCameraView] = useState<'raw' | 'enhanced' | 'compare'>('enhanced')
   const [visionStats, setVisionStats] = useState<VisionStats | null>(null)
@@ -86,7 +87,8 @@ function App() {
         setTelemetry,
         cameraCanvas,
         () => { frameReady.current = true; setCameraReady(true) },
-        () => {
+        (capturedView) => {
+          setOnboardView(capturedView)
           try {
             const stats = processCameraFrame(cameraCanvas, enhancedCanvas, visionRef.current)
             const now = performance.now()
@@ -264,7 +266,7 @@ function App() {
             <section className="panel camera-panel full-span-mobile">
               <div className="panel-head">
                 <h2>Onboard camera</h2>
-                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? 'Live' : 'Connecting'}</span>
+                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
               </div>
               <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
                 <div className="camera-screen" hidden={cameraView === 'enhanced'}>

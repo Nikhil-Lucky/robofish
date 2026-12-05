@@ -11,6 +11,7 @@ import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from
 import type { NavigationSnapshot } from './navigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
+export type OnboardView = 'forward' | 'collection'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot }
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number }
 const world = generateWorld()
@@ -24,7 +25,7 @@ export function createOcean(
   report: (value: Telemetry) => void,
   feed: HTMLCanvasElement,
   onFirstFrame: () => void,
-  onFrame?: () => void,
+  onFrame?: (view: OnboardView) => void,
 ) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0b495d)
@@ -366,14 +367,20 @@ export function createOcean(
   const offset = new THREE.Vector3()
   const cameraNose = new THREE.Vector3()
   const cameraAim = new THREE.Vector3()
+  const collectionAnchor = new THREE.Vector3()
+  const localPickup = new THREE.Vector3()
   const viewport = new THREE.Vector4()
   const bufferSize = new THREE.Vector2()
   const renderSize = new THREE.Vector2()
   let lastCapture = -Infinity
   let hasFrame = false
+  let lastOnboardView: OnboardView | undefined
 
   function captureCamera(now: number) {
-    if (now - lastCapture < 125) return
+    const pickup = collector.active
+    const onboardView: OnboardView = pickup ? 'collection' : 'forward'
+    // Switch immediately when collection begins or ends, even between regular frames.
+    if (onboardView === lastOnboardView && now - lastCapture < 125) return
     lastCapture = now
     renderer.getSize(renderSize)
     renderer.getDrawingBufferSize(bufferSize)
@@ -385,15 +392,29 @@ export function createOcean(
     const pixelHeight = Math.min(bufferSize.y, Math.max(1, Math.floor(height * pixelRatio)))
     if (pixelWidth < 2 || pixelHeight < 2) return
     onboardCamera.aspect = pixelWidth / pixelHeight
+    onboardCamera.fov = pickup ? 90 : 68
     onboardCamera.updateProjectionMatrix()
     fish.updateMatrixWorld(true)
-    onboardCamera.position.copy(fish.localToWorld(cameraNose.set(0, .05, 1.92)))
-    onboardCamera.lookAt(fish.localToWorld(cameraAim.set(0, -1.15, 5.4)))
+    if (pickup) {
+      // A virtual under-hull inspection camera looks across the grabber from
+      // the opposite side of the target. It follows the actual debris mesh
+      // as the arm lifts it, without moving the robot or the main camera.
+      fish.worldToLocal(localPickup.copy(pickupOrigin))
+      const side = localPickup.x > 0 ? -1 : 1
+      onboardCamera.position.copy(fish.localToWorld(cameraNose.set(side * 1.55, -1.02, .35)))
+      collectionAnchor.copy(fish.localToWorld(collectionAnchor.set(0, -.75, .35)))
+      cameraAim.copy(litterMeshes[pickup.id].position).lerp(collectionAnchor, .30)
+      onboardCamera.lookAt(cameraAim)
+    } else {
+      onboardCamera.position.copy(fish.localToWorld(cameraNose.set(0, .05, 1.92)))
+      onboardCamera.lookAt(fish.localToWorld(cameraAim.set(0, -1.15, 5.4)))
+    }
     renderer.setViewport(0, 0, width, height)
     try {
       renderer.render(scene, onboardCamera)
       feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
-      onFrame?.()
+      lastOnboardView = onboardView
+      onFrame?.(onboardView)
       if (!hasFrame) { hasFrame = true; onFirstFrame() }
     } finally {
       renderer.setViewport(viewport)
