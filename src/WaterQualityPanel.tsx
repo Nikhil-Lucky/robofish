@@ -39,12 +39,12 @@ export default function WaterQualityPanel({ samples }: { samples?: readonly Wate
           const points = sparkline(history, metric.key)
           return <article key={metric.key} className="water-reading">
             <span>{metric.label}</span>
-            <div className="water-value"><strong>{current ? current[metric.key].toFixed(metric.digits) : '—'}</strong><small>{metric.unit}</small></div>
+            <div className="water-value"><strong>{current ? current[metric.key].toFixed(metric.digits) : '-'}</strong><small>{metric.unit}</small></div>
             <svg viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true" className="water-trend"><path d="M2 27H118" stroke="#37525b" strokeWidth=".8" fill="none" />{points && <polyline points={points} stroke="#79ded1" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}</svg>
           </article>
         })}
       </div>
-      <div className="water-details"><span>Sample depth</span><strong>{current ? `${current.depth.toFixed(1)} m` : '—'}</strong></div>
+      <div className="water-details"><span>Sample depth</span><strong>{current ? `${current.depth.toFixed(1)} m` : '-'}</strong></div>
       <div className="water-details"><span>Recent samples</span><strong>{history.length} / 120</strong></div>
       <button className="vision-reset" disabled={!current} onClick={download}>Download sensor data</button>
       <p className="hint">Virtual readings sampled once per simulation second, including in standby. Values are illustrative, not measured water chemistry.</p>

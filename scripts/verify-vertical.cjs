@@ -1,0 +1,18 @@
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const ts = require('typescript')
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'robofish-vertical-'))
+try {
+  for (const name of ['navigation', 'verticalRoute', 'worldLayout', 'collection']) {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', `${name}.ts`), 'utf8')
+    const result = ts.transpileModule(source, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}, reportDiagnostics:true})
+    if (result.diagnostics?.some(d=>d.category===ts.DiagnosticCategory.Error)) throw new Error(`Transpilation failed: ${name}`)
+    fs.writeFileSync(path.join(out, `${name}.js`), result.outputText)
+  }
+const assert=require('node:assert/strict'); const {Navigator}=require(path.join(out,'navigation.js')); const {overRoute,segmentSafe3D}=require(path.join(out,'verticalRoute.js')); const {generateWorld}=require(path.join(out,'worldLayout.js'));const {Collector}=require(path.join(out,'collection.js'));
+const world=generateWorld();const rocks=world.rocks.map(([x,z,r])=>({x,z,radius:r*1.45}));const barriers=world.rocks.map(([x,z,r])=>({x,z,radius:Math.sqrt(Math.max(0,(r*1.45+2.5)**2-(2.8-r*.48)**2))+.12}));const config={cruiseY:2.8,minY:2.5,maxY:9.5,obstacles:world.rocks.map(([x,z,r])=>({x,y:r*.48,z,radius:r*1.45+2.5+.08}))}; const debris=world.litter.map(([x,z,k],id)=>({x,z,id,label:['Plastic bottle','Can','Plastic bag','Tire fragment','Food container','Fishing net'][k]}));
+const small={cruiseY:2.8,minY:2.5,maxY:9.5,obstacles:[{x:0,y:1,z:0,radius:4}]};const start={x:-8,y:2.8,z:0},goal={x:8,z:0};let route=overRoute(start,goal,small);assert(route&&route.length===3);assert(route[0].y>2.8);assert.equal(route.at(-1).y,2.8);let prev=start;for(const p of route){assert(segmentSafe3D(prev,p,small));prev=p};assert.equal(overRoute(start,goal,{...small,obstacles:[{x:0,y:5,z:0,radius:6}]}),null);console.log('PASS safe ascent crossing descent and tall obstacle rejection');
+for (const assisted of [false,true]) {const nav=new Navigator(barriers,rocks,debris,config);const collector=new Collector();nav.setVisionAssisted(assisted);let p={x:0,y:2.8,z:2.6},h=Math.PI/2;const dt=.05;const states=new Set();let actualClimbs=0;const height=(x,z)=>Math.sin(x*.08+Math.cos(z*.06))*.18+Math.cos(z*.12+x*.07)*.11+Math.sin(x*.7+z*.48)*.035-.24;for(let i=0;i<250000;i++){if(collector.active){const item=collector.advance(dt);if(item)nav.recordCollection(item);if(collector.snapshot().collected.length===debris.length)break;continue}const a=nav.update(p,h,dt,85);h=a.heading;const q={x:p.x+Math.sin(h)*a.speed*dt,y:p.y+(a.verticalSpeed??0)*dt,z:p.z+Math.cos(h)*a.speed*dt};assert(q.y>=2.5-1e-8&&q.y<=9.5+1e-8);assert(config.obstacles.every(o=>Math.hypot(q.x-o.x,q.y-o.y,q.z-o.z)>=o.radius-.08-1e-6),JSON.stringify({p,q,i,status:nav.snapshot(p,h).status}));if(q.y>p.y+1e-5&&p.y<2.801)actualClimbs++;nav.addDistance(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z));p=q;const snap=nav.snapshot(p,h);states.add(snap.status);if(a.pickup){const d=a.pickup;assert(Math.abs(p.y-2.8)<.002);assert(Math.hypot(p.x-d.x,p.z-d.z)<=3.25);assert(Math.hypot(p.x-d.x,p.z-d.z,p.y-height(d.x,d.z)-.28)<=4.8);assert(collector.begin(d))}if(snap.status==='Search exhausted')break;}const snap=nav.snapshot(p,h);console.log({assisted,collected:collector.snapshot().collected.length,verticalRoutes:snap.verticalRoutes,actualClimbs,states:[...states]});assert.equal(collector.snapshot().collected.length,48);assert(actualClimbs>0);assert(states.has('Crossing above')&&states.has('Descending'))}
+
+} finally { fs.rmSync(out,{recursive:true,force:true}) }

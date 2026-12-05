@@ -1,4 +1,4 @@
-# RoboFish — final browser verification
+# RoboFish - final browser verification
 
 Record actual results on the deployed site and on the local build. Check each item only after observing the expected behaviour. The standalone regression suite is not a substitute for these checks.
 
@@ -15,6 +15,7 @@ Record actual results on the deployed site and on the local build. Check each it
 - [ ] Manual W+A and W+D turn while moving; W+Q and W+E change depth while moving; releasing one key preserves the other held commands.
 - [ ] Simultaneous touch controls work; losing focus stops held movement.
 - [ ] A rock blocks unsafe movement and updates safety stops.
+- [ ] Auto mode ascends, crosses above a rock when clearance permits, and descends before pickup. Tall or unsafe crossings use the horizontal A* fallback. Check the depth and navigation status.
 - [ ] Press C/Collect near reachable waste: arm deploys, collection camera activates, item is removed only when stored, count increments exactly once.
 - [ ] Collection out of reach does not increment storage.
 - [ ] Auto / Sensor guided: observe at least three complete pickups; run a full mission to verify all 48 items can be collected in the browser.

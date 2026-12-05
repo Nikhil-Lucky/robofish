@@ -20,7 +20,7 @@ RoboFish is a fifth-semester Project-Based Learning (PBL) project that explores 
 | Virtual camera | Forward-facing camera and automatic collection view; raw, enhanced and comparison modes |
 | Image processing | Browser pixel processing: colour correction, edge-aware noise reduction and contrast enhancement |
 | Object detection | YOLOX Nano ONNX inference in a browser worker; bounding boxes and confidence scores |
-| Autonomous navigation | A* route planning, simulated range sensing and optional YOLO-assisted target prioritisation |
+| Autonomous navigation | Safe ascent, crossing and descent with horizontal A* fallback, simulated range sensing and optional YOLO-assisted target prioritisation |
 | Waste collection | Simulated grabber animation, individual pickup tracking and onboard item-count storage |
 | Water quality | Simulated pH, turbidity, temperature and dissolved oxygen readings with trend charts |
 | Mission reporting | CSV and JSON export of full active-session sensor history, movement, collection events and totals |
@@ -120,7 +120,7 @@ Dayananda Sagar Academy of Technology & Management (DSATM)
 
 Department of Computer Science and Engineering (Artificial Intelligence)
 
-Project-Based Learning – Computer Vision (BCA506), 5th Semester
+Project-Based Learning - Computer Vision (BCA506), 5th Semester
 
 **Faculty guide:** Dr Sahana Sharma M
 

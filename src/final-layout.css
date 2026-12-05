@@ -32,3 +32,25 @@
 .mission-export svg {width:19px;height:19px;flex:none;}
 .mission-export:disabled,.report-actions button:disabled {opacity:.45;cursor:not-allowed;}
 @media(max-width:520px){.mission-intro{align-items:stretch;flex-direction:column;gap:12px;}.mission-export{align-self:flex-start;}}
+
+/* Mission controls directly below the simulation; consistent aligned lower rows. */
+.hero-main { display:grid; gap:14px; align-content:start; min-width:0; }
+.hero-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:stretch; }
+.hero-controls .mode-switch { margin-bottom:8px; }
+.hero-controls .drive-grid button { min-height:58px; }
+.final-support { grid-template-columns:repeat(3,minmax(0,1fr)); align-items:stretch; }
+.final-support .navigation-panel { order:1; }
+.final-support .water-panel { order:2; }
+.final-support .detection-panel { order:3; }
+.final-support .collision-panel { order:4; }
+.final-support .report-panel { order:5; }
+.final-support .vision-panel { order:6; }
+.app-shell .project-footer { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr); gap:24px; margin-top:24px; padding:24px 4px 12px; border-top:1px solid #29404a; font-size:12px; line-height:1.6; color:#a5bbc2; }
+.project-footer>div { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.project-footer strong { font-size:13px; color:#e1f0f1; font-weight:650; }
+.project-footer .footer-links { align-items:flex-start; }
+.project-footer a { display:inline-flex; align-items:center; gap:8px; color:#82dfd0; border:1px solid #385762; border-radius:8px; padding:8px 12px; text-decoration:none; min-height:40px; }
+.project-footer a:hover { background:#16343e; }
+.project-footer a:focus-visible { outline:2px solid #82dfd0; outline-offset:3px; }
+@media (min-width:761px) and (max-width:1024px) { .final-support { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:760px) { .hero-controls,.final-support { grid-template-columns:minmax(0,1fr); gap:12px; } .app-shell .project-footer { grid-template-columns:minmax(0,1fr); gap:18px; padding:20px 4px 10px; text-align:center; } .project-footer .footer-links { align-items:center; } }

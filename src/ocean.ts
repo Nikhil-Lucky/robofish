@@ -321,7 +321,7 @@ export function createOcean(
   const navBarriers = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: Math.sqrt(Math.max(0, (o.radius + hullRadius) ** 2 - (CRUISE_Y - o.center.y) ** 2)) + .12 }))
   const sensorRocks = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: o.radius }))
   const debris = litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] }))
-  const navigator = new Navigator(navBarriers, sensorRocks, debris)
+  const navigator = new Navigator(navBarriers, sensorRocks, debris, { cruiseY: CRUISE_Y, minY: hullRadius, maxY: NAV_DEPTH-hullRadius, obstacles: obstacles.map(o=>({x:o.center.x,y:o.center.y,z:o.center.z,radius:o.radius+hullRadius+.08})) })
   function startPickup(item: (typeof debris)[number]) {
     if (collector.has(item.id) || collector.active) return false
     const g = litterMeshes[item.id]
@@ -523,16 +523,13 @@ export function createOcean(
       if(s.running) stored = animateCollection(dt)
     } else if (s.running && s.mode === 'auto') {
       proposed.copy(fish.position)
-      if (Math.abs(fish.position.y - CRUISE_Y) > .001) {
-        proposed.y += Math.sign(CRUISE_Y - fish.position.y) * Math.min(Math.abs(CRUISE_Y - fish.position.y), dt * 1.3)
-      } else {
-        const action = navigator.update(fish.position, fish.rotation.y, dt, s.visibility)
-        turning = Math.abs(action.heading - fish.rotation.y) > .00001
-        fish.rotation.y = action.heading
-        if (action.pickup && !startPickup(action.pickup)) {navigator.blocked();collector.notify("Pickup out of reach")}
-        proposed.x += Math.sin(fish.rotation.y) * action.speed * dt
-        proposed.z += Math.cos(fish.rotation.y) * action.speed * dt
-      }
+      const action = navigator.update(fish.position, fish.rotation.y, dt, s.visibility)
+      turning = Math.abs(action.heading - fish.rotation.y) > .00001
+      fish.rotation.y = action.heading
+      if (action.pickup && !startPickup(action.pickup)) {navigator.blocked();collector.notify("Pickup out of reach")}
+      proposed.x += Math.sin(fish.rotation.y) * action.speed * dt
+      proposed.z += Math.cos(fish.rotation.y) * action.speed * dt
+      proposed.y += (action.verticalSpeed ?? 0) * dt
       const moved = fish.position.distanceTo(proposed)
       if (moved > 0) {
         const oldClearance = clearance(fish.position)

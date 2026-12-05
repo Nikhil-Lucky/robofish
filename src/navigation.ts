@@ -1,11 +1,14 @@
+import { overRoute, segmentSafe3D } from './verticalRoute'
+import type { Waypoint, VerticalConfig } from './verticalRoute'
+
 export type Point = { x: number; z: number }
 export type Barrier = { x: number; z: number; radius: number }
 export type Debris = { x: number; z: number; id: number; label: string }
-export type NavigationStatus = 'Idle' | 'Searching' | 'Approaching' | 'Target reached' | 'Complete' | 'No safe route' | 'Search exhausted'
+export type NavigationStatus = 'Idle' | 'Searching' | 'Approaching' | 'Ascending' | 'Crossing above' | 'Descending' | 'Target reached' | 'Complete' | 'No safe route' | 'Search exhausted'
 export type NavigationSnapshot = {
   position: Point
   heading: number
-  path: Point[]
+  path: Waypoint[]
   obstacles: Barrier[]
   discovered: Debris[]
   inspected: number[]
@@ -14,6 +17,7 @@ export type NavigationSnapshot = {
   status: NavigationStatus
   distance: number
   plans: number
+  verticalRoutes?: number
 }
 
 export const NAV_BOUND = 90
@@ -121,12 +125,14 @@ export function approachPath(start: Point, target: Point, barriers: Barrier[], s
 
 export class Navigator {
   private patrol: Point[] = []
-  private path: Point[] = []
+  private path: Waypoint[] = []
   private discovered = new Map<number, Debris>()
   private inspected = new Set<number>()
   private target: Debris | null = null
   private status: NavigationStatus = 'Idle'
   private plans = 0
+  private verticalRoutes = 0
+  private vertical?: VerticalConfig
   private traveled = 0
   private hold = 0
   private scanClock = 1
@@ -139,7 +145,8 @@ export class Navigator {
   private sensorRocks: Barrier[]
   private debris: Debris[]
 
-  constructor(barriers: Barrier[], sensorRocks: Barrier[], debris: Debris[]) {
+  constructor(barriers: Barrier[], sensorRocks: Barrier[], debris: Debris[], vertical?: VerticalConfig) {
+    this.vertical = vertical
     this.barriers = barriers
     this.sensorRocks = sensorRocks
     this.debris = debris
@@ -167,6 +174,7 @@ export class Navigator {
     this.target = null
     this.status = 'Idle'
     this.plans = 0
+    this.verticalRoutes = 0
     this.traveled = 0
     this.hold = 0
     this.scanClock = 1
@@ -223,10 +231,44 @@ export class Navigator {
       status: this.status,
       distance: this.traveled,
       plans: this.plans,
+      verticalRoutes: this.verticalRoutes,
     }
   }
 
-  update(position: Point, heading: number, dt: number, visibility: number): { heading: number; speed: number; pickup?: Debris } {
+  private routeTo(position: Waypoint, goal: Point): Waypoint[] | null {
+    const config = this.vertical
+    if (!config || position.y === undefined) return planPath(position, goal, this.barriers)
+    const start = { x: position.x, z: position.z, y: position.y }
+    const end = { ...goal, y: config.cruiseY }
+    const low = { ...start, y: config.cruiseY }
+    if (!safe(goal, this.barriers)) return null
+    if (Math.abs(start.y - config.cruiseY) < .001 && segmentSafe(position, goal, this.barriers) && segmentSafe3D(start, end, config)) return [end]
+    const over = overRoute(start, goal, config)
+    if (over) return over
+    if (!segmentSafe3D(start, low, config)) return null
+    const around = planPath(low, goal, this.barriers)
+    if (!around) return null
+    return [...(Math.abs(start.y-low.y)>.001?[low]:[]), ...around.map(p=>({...p,y:config.cruiseY}))]
+  }
+
+  private routeToWaste(position: Waypoint, item: Debris): Waypoint[] | null {
+    if (!this.vertical || position.y === undefined) return approachPath(position, item, this.barriers, this.sensorRocks)
+    const candidates: Point[] = []
+    for (const r of [1.4, 2.1, 2.8]) for(let i=0;i<16;i++) {
+      const a=i*Math.PI/8, p={x:item.x+Math.cos(a)*r,z:item.z+Math.sin(a)*r}
+      if (safe(p,this.barriers)&&segmentSafe(p,item,this.sensorRocks)) candidates.push(p)
+    }
+    candidates.sort((a,b)=>distance(position,a)+distance(a,item)-distance(position,b)-distance(b,item))
+    for(const goal of candidates){const route=this.routeTo(position,goal);if(route)return route}
+    return null
+  }
+
+  private assignRoute(path: Waypoint[]) {
+    this.path=path
+    if(this.vertical && path.some(p=>p.y!==undefined && p.y>this.vertical!.cruiseY+.05)) this.verticalRoutes++
+  }
+
+  update(position: Waypoint, heading: number, dt: number, visibility: number): { heading: number; speed: number; verticalSpeed?: number; pickup?: Debris } {
     this.scanClock += dt
     let found = this.visionFound
     this.visionFound = false
@@ -247,7 +289,7 @@ export class Navigator {
       this.target = null
       this.status = 'Searching'
     }
-    if (found && !this.target && this.status === 'Searching') this.path = []
+    if (found && !this.target && this.status === 'Searching' && !this.path.some(p=>p.y!==undefined && this.vertical && p.y>this.vertical.cruiseY+.05)) this.path = []
     if (this.target && this.inspected.has(this.target.id)) { this.target = null; this.path = []; this.status = 'Searching' }
     if (!this.path.length && this.target) {
       const delta = wrapAngle(Math.atan2(this.target.x - position.x, this.target.z - position.z) - heading)
@@ -262,9 +304,9 @@ export class Navigator {
         .filter((d) => !this.inspected.has(d.id) && !this.failed.has(d.id))
         .sort((a, b) => (this.visionAssisted ? Number(this.visionIds.has(b.id)) - Number(this.visionIds.has(a.id)) : 0) || distance(position, a) - distance(position, b))
       for (const item of targets) {
-        const path = approachPath(position, item, this.barriers, this.sensorRocks)
+        const path = this.routeToWaste(position, item)
         this.plans++
-        if (path) { this.path = path; this.target = item; this.status = 'Approaching'; break }
+        if (path) { this.assignRoute(path); this.target = item; this.status = 'Approaching'; break }
         this.failed.add(item.id)
       }
       if (!this.path.length) {
@@ -272,16 +314,24 @@ export class Navigator {
         this.patrol.sort((a,b)=>distance(position,a)-distance(position,b))
         while (this.patrol.length) {
           const goal = this.patrol.shift()!
-          const path = planPath(position, goal, this.barriers)
+          const path = this.routeTo(position, goal)
           this.plans++
-          if (path) { this.path = path; this.status = 'Searching'; break }
+          if (path) { this.assignRoute(path); this.status = 'Searching'; break }
         }
       }
       if (!this.path.length) { this.status = this.inspected.size === this.debris.length ? 'Complete' : 'Search exhausted'; return { heading, speed: 0 } }
     }
-    while (this.path.length && distance(position, this.path[0]) < .015) this.path.shift()
+    while (this.path.length && distance(position, this.path[0]) < .015 && Math.abs((position.y??0)-(this.path[0].y??position.y??0))<.001) this.path.shift()
     if (!this.path.length) return { heading, speed: 0 }
     const goal = this.path[0]
+    if (this.vertical && position.y!==undefined && goal.y!==undefined) {
+      const dy=goal.y-position.y
+      if (Math.abs(dy)>=.001) {
+        this.status=dy>0?'Ascending':'Descending'
+        return {heading,speed:0,verticalSpeed:Math.sign(dy)*Math.min(1.3,Math.abs(dy)/Math.max(dt,.001))}
+      }
+      this.status=position.y>this.vertical.cruiseY+.05?'Crossing above':this.target?'Approaching':'Searching'
+    }
     const delta = wrapAngle(Math.atan2(goal.x - position.x, goal.z - position.z) - heading)
     const turn = Math.max(-1.8 * dt, Math.min(1.8 * dt, delta))
     return { heading: heading + turn, speed: Math.abs(delta - turn) > .0001 ? 0 : Math.min(2.5, distance(position, goal) / Math.max(dt, .001)) }

@@ -262,7 +262,7 @@ function App() {
             ['Depth', telemetry.depth.toFixed(1), 'm'],
             ['Speed', telemetry.speed.toFixed(1), 'm/s'],
             ['Waste remaining', String(sceneCounts.waste - (telemetry.collection?.collected.length ?? 0)), 'items'],
-            ['Clearance', telemetry.clearance === null ? '—' : telemetry.clearance.toFixed(1), 'm'],
+            ['Clearance', telemetry.clearance === null ? '-' : telemetry.clearance.toFixed(1), 'm'],
           ].map(([label, value, unit]) => (
             <article className="metric" key={label}>
               <span>{label}</span>
@@ -273,6 +273,7 @@ function App() {
 
         <div className="workspace">
           <div className="hero-grid">
+            <div className="hero-main">
             <section className="panel simulation hero-panel">
               <div className="panel-head">
                 <h2>Underwater environment</h2>
@@ -307,42 +308,7 @@ function App() {
               </div>
             </section>
 
-            <div className="hero-side">
-            <section className="panel camera-panel full-span-mobile">
-              <div className="panel-head">
-                <h2>Onboard camera</h2>
-                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
-              </div>
-              <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
-                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
-                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
-                  {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
-                  <span className="camera-label">RAW</span>
-                </div>
-                <div className="camera-screen" hidden={cameraView === 'raw'}>
-                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
-                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
-                  <span className="camera-label">ENHANCED</span>
-                </div>
-              </div>
-              <div className="vision-tabs" role="group" aria-label="Camera output">
-                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
-                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
-                ))}
-              </div>
-              <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '—'}</span></div>
-              <div className="camera-actions">
-                <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
-                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
-                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
-              </div>
-            </section>
-            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
-            </div>
-          </div>
-
-          <div className="support-grid final-support">
-            <div className="support-column">
+            <div className="hero-controls">
             <section className="panel control movement-panel">
               <div className="panel-head"><h2>Movement</h2></div>
               <div className="control-body">
@@ -380,7 +346,7 @@ function App() {
                     <p className="hint">Combine movement keys. Press C to collect nearby waste.</p>
                   </>
                 ) : (
-                  <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Prioritizes YOLO-matched bottles and collects other debris using simulated sensors.' : 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                  <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Prioritizes YOLO-matched bottles, avoids rocks in 3D and collects other debris using simulated sensors.' : 'Searches, swims above or around rocks, and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
                 )}
               </div>
             </section>
@@ -394,7 +360,47 @@ function App() {
               </div>
             </section>
 
-            <section className="panel control">
+            </div>
+            </div>
+            <div className="hero-side">
+            <section className="panel camera-panel full-span-mobile">
+              <div className="panel-head">
+                <h2>Onboard camera</h2>
+                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
+              </div>
+              <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
+                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
+                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
+                  {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
+                  <span className="camera-label">RAW</span>
+                </div>
+                <div className="camera-screen" hidden={cameraView === 'raw'}>
+                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
+                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
+                  <span className="camera-label">ENHANCED</span>
+                </div>
+              </div>
+              <div className="vision-tabs" role="group" aria-label="Camera output">
+                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
+                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
+                ))}
+              </div>
+              <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '-'}</span></div>
+              <div className="camera-actions">
+                <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
+                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
+                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
+              </div>
+            </section>
+            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
+            </div>
+          </div>
+
+          <div className="support-grid final-support">
+            <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
+            <StableWaterQualityPanel samples={telemetry.waterSamples} />
+            <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
+            <section className="panel control collision-panel">
               <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
               <div className="control-body safety">
                 <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
@@ -403,13 +409,6 @@ function App() {
               </div>
             </section>
             <MissionReportPanel data={reportData} />
-            </div>
-            <div className="support-column">
-            <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
-            <StableWaterQualityPanel samples={telemetry.waterSamples} />
-            </div>
-            <div className="support-column">
-            <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
             <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
               <div className="control-body">
@@ -431,11 +430,18 @@ function App() {
               </div>
             </section>
 
-            </div>
           </div>
         </div>
 
-        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · AI-assisted navigation</span></footer>
+        <footer className="project-footer">
+          <div className="footer-project">
+            <strong>RoboFish - 5th Semester PBL Project</strong>
+            <span>Dayananda Sagar Academy of Technology and Management (DSATM)</span>
+            <span>Department of CSE (Artificial Intelligence) - Computer Vision (BCA506)</span>
+          </div>
+          <div className="footer-team"><strong>Team members</strong><span>Nikhil K</span><span>Suhas PR</span><span>Sunay Venkatesh Naik</span><span>Syed Masood Ahmed</span></div>
+          <div className="footer-links"><a href="https://github.com/Nikhil-Lucky/robofish" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/></svg> GitHub repository</a><span>Software simulation - virtual sensors</span></div>
+        </footer>
       </main>
     </div>
   )
