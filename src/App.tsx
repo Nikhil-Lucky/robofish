@@ -3,6 +3,7 @@ import { createOcean, sceneCounts } from './ocean'
 import type { Drive, OceanSettings, Telemetry, ViewMode } from './ocean'
 import { defaultVision, processCameraFrame } from './vision'
 import type { VisionSettings, VisionStats } from './vision'
+import DetectionPanel from './DetectionPanel'
 import './App.css'
 
 const views: { id: ViewMode; label: string }[] = [{ id: 'orbit', label: 'Orbit' }, { id: 'follow', label: 'Follow' }, { id: 'top', label: 'Top' }]
@@ -135,6 +136,7 @@ function App() {
               <div className="camera-meta"><span>640 × 360 · 8 fps max</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '—'}</span></div>
               <div className="camera-actions"><button aria-pressed={!cameraEnabled} onClick={()=>setCameraEnabled(v=>!v)}>{cameraEnabled?'Pause feed':'Resume feed'}</button><button disabled={!cameraReady} onClick={()=>saveFrame('raw')}>Save raw</button><button disabled={!cameraReady || visionError} onClick={()=>saveFrame('enhanced')}>Save enhanced</button></div>
             </section>
+            <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} key={reset}/>
             <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError?'Unavailable':!cameraEnabled?'Paused':visionStats?'Active':'Waiting'}</span></div>
               <div className="control-body">
@@ -147,7 +149,7 @@ function App() {
             <section className="panel control"><div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div><div className="control-body safety"><span>Obstacles <strong>{sceneCounts.obstacles}</strong></span><span>Safety stops <strong>{telemetry.stops}</strong></span><p className="hint">Simulated proximity and collision checks.</p></div></section>
           </aside>
         </div>
-        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · AI detection and collection pending</span></footer>
+        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · COCO detection · Collection pending</span></footer>
       </main>
     </div>
   )
