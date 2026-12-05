@@ -232,6 +232,7 @@ export class Navigator {
       }
       if (!this.path.length) {
         this.target = null
+        this.patrol.sort((a,b)=>distance(position,a)-distance(position,b))
         while (this.patrol.length) {
           const goal = this.patrol.shift()!
           const path = planPath(position, goal, this.barriers)

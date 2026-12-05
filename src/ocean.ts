@@ -1,29 +1,19 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { Navigator } from './navigation'
+import { Navigator, NAV_BOUND } from './navigation'
+import { movementAxes } from './movement'
+import type { Drive } from './movement'
+import { generateWorld } from './worldLayout'
+import { createMarineLife } from './marine'
 import type { NavigationSnapshot } from './navigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
-export type Drive = 'idle' | 'forward' | 'reverse' | 'left' | 'right' | 'rise' | 'dive'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: Drive; cameraEnabled: boolean }
-export const sceneCounts = { waste: 16, obstacles: 14 }
-
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean }
+const world = generateWorld()
+export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = 12
 const CRUISE_Y = 2.8
-
-type AmbientFish = {
-  group: THREE.Group
-  speed: number
-  phase: number
-  baseX: number
-  baseZ: number
-  pathRadius: number
-  driftRadius: number
-  verticalAmp: number
-  headingBias: number
-  schoolOffset: number
-}
 
 export function createOcean(
   host: HTMLDivElement,
@@ -87,9 +77,9 @@ export function createOcean(
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i) + tx * 80
         const z = pos.getZ(i) + tz * 80
-        const h = Math.sin(x * .08 + Math.cos(z * .06)) * .18 + Math.cos(z * .12 + x * .07) * .11
+        const h = Math.sin(x * .08 + Math.cos(z * .06)) * .18 + Math.cos(z * .12 + x * .07) * .11 + Math.sin(x*.7+z*.48)*.035
         pos.setY(i, h - 0.24)
-        c.setHSL(.12 + rand() * .02, .23, .35 + rand() * .1)
+        c.setHSL(.105 + rand() * .025, .24, .32 + .06*Math.sin(x*.5+z*.31)+rand()*.065)
         colors.push(c.r, c.g, c.b)
       }
       sand.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
@@ -108,38 +98,38 @@ export function createOcean(
   surface.position.y = NAV_DEPTH
   scene.add(surface)
 
-  const rockMat = mat(0x637e79)
-  const decorativeRockMat = mat(0x6f8882)
-  const rocks: [number, number, number][] = [
-    [-10, -10, 1.5], [10, -10, 1.6], [-12, 5, 1.8], [14, 9, 1.5], [-18, -1, 1.35], [18, -3, 1.3],
-    [0, -16, 1.6], [-6, 15, 1.25], [8, 18, 1.35], [-24, -14, 1.7], [26, -14, 1.65], [-25, 18, 1.8], [24, 22, 1.55], [2, 28, 1.5],
-  ]
-  for (const [x, z, r] of rocks) {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat)
-    rock.position.set(x, r * .48, z)
-    rock.scale.set(1.3, .76, 1.06)
-    rock.rotation.y = rand() * Math.PI * 2
+  const rockMats = [mat(0x647975,.96), mat(0x757e70,.94), mat(0x4e686a,.97), mat(0x7f8877,.96)]
+  const rocks = world.rocks
+  for (const [x,z,r] of rocks) {
+    const geo = new THREE.IcosahedronGeometry(r,2)
+    const position=geo.attributes.position
+    for(let i=0;i<position.count;i++) {
+      const vx=position.getX(i),vy=position.getY(i),vz=position.getZ(i)
+      const factor=1+.10*Math.sin(vx*2.6+vy*1.3+vz*3.1)+.055*Math.cos(vx*5-vy*3.2+vz)
+      position.setXYZ(i,vx*factor,vy*factor,vz*factor)
+    }
+    geo.computeVertexNormals()
+    const rock = new THREE.Mesh(geo,rockMats[Math.floor(rand()*rockMats.length)])
+    rock.position.set(x,r*.48,z)
+    rock.scale.set(1.24,.8,1.07)
+    rock.rotation.y=rand()*Math.PI*2
     scene.add(rock)
   }
-  const extraRocks = [
-    [-40, -22, 3.2], [-34, 18, 2.8], [36, -26, 3.6], [42, 20, 3.4], [12, 44, 3.1], [-18, 40, 2.7],
-    [54, -2, 2.9], [-52, 4, 3.3], [0, -42, 3.5], [28, 34, 2.9],
-  ]
-  for (const [x, z, r] of extraRocks) {
-    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), decorativeRockMat)
-    rock.position.set(x, r * .44, z)
-    rock.scale.set(1.55, .85, 1.2)
-    rock.rotation.set(rand() * .35, rand() * Math.PI * 2, rand() * .2)
-    scene.add(rock)
+
+  function openGround(limit: number, gap = .8): [number, number] {
+    for(let i=0;i<200;i++) {
+      const x=(rand()-.5)*limit*2,z=(rand()-.5)*limit*2
+      if(rocks.every(([rx,rz,r])=>Math.hypot(rx-x,rz-z)>r*1.45+gap) && world.litter.every(([lx,lz])=>Math.hypot(lx-x,lz-z)>gap))return [x,z]
+    }
+    return [limit,limit]
   }
 
   const plants: THREE.Group[] = []
   const plantMats = [mat(0x247c70), mat(0x378b77), mat(0x568c67)]
   for (let i = 0; i < 160; i++) {
-    const a = rand() * Math.PI * 2
-    const r = 8 + rand() * 88
+    const [x,z]=openGround(i<28?25:NAV_BOUND-5,.65)
     const group = new THREE.Group()
-    group.position.set(Math.cos(a) * r, -.13, Math.sin(a) * r)
+    group.position.set(x, -.13, z)
     for (let j = 0; j < 4; j++) {
       const h = .8 + rand() * 2.5
       const lean = (rand() - .5) * 1.05
@@ -173,28 +163,22 @@ export function createOcean(
     scene.add(group)
     corals.push(group)
   }
-  ;[[-14, -8, 1.1], [15, 10, 1.2], [30, -18, 1], [-34, 16, 1.15], [8, 32, 1.05], [-28, -28, 1.2]].forEach(([x, z, s]) => addCoralCluster(x, z, s))
+  for(let i=0;i<22;i++){const [x,z]=openGround(i<6?23:NAV_BOUND-7,1.6);addCoralCluster(x,z,.7+rand()*.8)}
 
   const starfishMat = mat(0xd98562, .78)
-  const starfishes: THREE.Group[] = []
   function addStarfish(x: number, z: number, scale = 1) {
-    const group = new THREE.Group()
-    group.position.set(x, .03, z)
-    const center = new THREE.Mesh(new THREE.CylinderGeometry(.12 * scale, .15 * scale, .06 * scale, 8), starfishMat)
-    center.rotation.x = Math.PI / 2
-    group.add(center)
-    for (let i = 0; i < 5; i++) {
-      const arm = new THREE.Mesh(new THREE.ConeGeometry(.08 * scale, .42 * scale, 6), starfishMat)
-      arm.rotation.z = Math.PI / 2
-      arm.rotation.y = i * Math.PI * 2 / 5
-      arm.position.set(Math.cos(arm.rotation.y) * .22 * scale, 0, Math.sin(arm.rotation.y) * .22 * scale)
-      group.add(arm)
+    const shape=new THREE.Shape()
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/5, r=(i%2?.22:.62)*scale
+      const px=Math.cos(a)*r,py=Math.sin(a)*r
+      if(i===0)shape.moveTo(px,py);else shape.lineTo(px,py)
     }
-    group.rotation.y = rand() * Math.PI * 2
-    scene.add(group)
-    starfishes.push(group)
+    shape.closePath()
+    const star=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.045*scale,bevelEnabled:true,bevelThickness:.045*scale,bevelSize:.045*scale,bevelSegments:2,steps:1}),starfishMat)
+    star.rotation.x=-Math.PI/2;star.rotation.z=rand()*Math.PI*2
+    star.position.set(x,.04,z);scene.add(star)
   }
-  ;[[-8, 3, 1], [21, -6, 1.1], [-22, 11, .95], [32, 14, 1], [-30, -12, 1.15], [4, 26, 1]].forEach(([x, z, s]) => addStarfish(x, z, s))
+  for(let i=0;i<20;i++){const [x,z]=openGround(i<6?19:NAV_BOUND-7,.9);addStarfish(x,z,.6+rand()*.5)}
 
   const plastic = mat(0x99d9d9, .22, .08)
   const cap = mat(0x2c82a8)
@@ -205,10 +189,7 @@ export function createOcean(
   const crateMat = mat(0xc58d58, .7, .18)
   const netMat = new THREE.MeshStandardMaterial({ color: 0x93b8af, wireframe: true })
 
-  const litterPositions: [number, number, number][] = [
-    [-5, -4, 0], [3, -5, 1], [7, 2, 2], [-4, 7, 3], [-9, 0, 4], [2, 12, 5], [11, -7, 0], [-2, -12, 1],
-    [-19, -8, 2], [20, -10, 3], [-16, 13, 4], [18, 15, 5], [-28, 6, 0], [28, 5, 1], [0, 24, 2], [6, -22, 3],
-  ]
+  const litterPositions = world.litter
   const debrisLabels = ['Plastic bottle', 'Can', 'Plastic bag', 'Tire fragment', 'Food container', 'Fishing net']
 
   for (let i = 0; i < litterPositions.length; i++) {
@@ -273,69 +254,7 @@ export function createOcean(
   lamp.position.set(0, 0, 1.8)
   fish.add(lamp)
 
-  const ambientFish: AmbientFish[] = []
-  const fishPalettes = [
-    { body: 0xf3c07f, top: 0xe59f3e, fin: 0xd07b52, stripe: 0xf7edc7 },
-    { body: 0xa6cddd, top: 0x5f8ea6, fin: 0x4b6f85, stripe: 0xdceef4 },
-    { body: 0xc9b0d6, top: 0x866d9e, fin: 0x6a587b, stripe: 0xf2e2fb },
-    { body: 0xcee3a1, top: 0x8eae63, fin: 0x6f8e49, stripe: 0xf0f7da },
-  ]
-
-  function createAmbientFish(species: number, scale = 1): THREE.Group {
-    const palette = fishPalettes[species % fishPalettes.length]
-    const group = new THREE.Group()
-    const bodyMat = mat(palette.body, .45, .08)
-    const topMat = mat(palette.top, .52, .06)
-    const finMat = mat(palette.fin, .5, .04)
-    const stripeMat = mat(palette.stripe, .35, .02)
-
-    const body = mesh(new THREE.SphereGeometry(.52, 20, 14), bodyMat, group)
-    body.scale.set(1.35 * scale, .72 * scale, .68 * scale)
-    const head = mesh(new THREE.SphereGeometry(.32, 16, 12), stripeMat, group, .54 * scale, .02 * scale, 0)
-    head.scale.set(1.1, .88, .82)
-    const snout = mesh(new THREE.SphereGeometry(.12, 10, 8), mat(0x243744, .4, .18), group, .8 * scale, .01 * scale, 0)
-    snout.scale.set(1.1, .8, .85)
-    const tailJoint = mesh(new THREE.CylinderGeometry(.11 * scale, .18 * scale, .34 * scale, 12), topMat, group, -.62 * scale, 0, 0)
-    tailJoint.rotation.z = Math.PI / 2
-    const tailFin = new THREE.Mesh(new THREE.PlaneGeometry(.48 * scale, .42 * scale), finMat)
-    tailFin.position.set(-.92 * scale, 0, 0)
-    tailFin.rotation.y = Math.PI / 2
-    group.add(tailFin)
-    const dorsalFin = new THREE.Mesh(new THREE.ConeGeometry(.08 * scale, .28 * scale, 8), finMat)
-    dorsalFin.position.set(-.03 * scale, .28 * scale, 0)
-    dorsalFin.rotation.z = Math.PI
-    group.add(dorsalFin)
-    for (const sign of [-1, 1]) {
-      const pectoral = new THREE.Mesh(new THREE.PlaneGeometry(.24 * scale, .16 * scale), finMat)
-      pectoral.position.set(.02 * scale, -.05 * scale, sign * .24 * scale)
-      pectoral.rotation.y = sign > 0 ? -.55 : .55
-      pectoral.rotation.x = .25
-      group.add(pectoral)
-      const eye = mesh(new THREE.SphereGeometry(.04 * scale, 8, 8), mat(0x0d1720, .2), group)
-      eye.position.set(.66 * scale, .08 * scale, sign * .14 * scale)
-    }
-    const stripe = mesh(new THREE.BoxGeometry(.9 * scale, .08 * scale, .06 * scale), stripeMat, group, .02 * scale, .03 * scale, 0)
-    stripe.rotation.z = .08
-    return group
-  }
-
-  for (let i = 0; i < 10; i++) {
-    const school = i < 4 ? 0 : i < 7 ? 1 : i < 9 ? 2 : 3
-    const g = createAmbientFish(school, .9 + rand() * .3)
-    scene.add(g)
-    ambientFish.push({
-      group: g,
-      speed: .14 + rand() * .12,
-      phase: rand() * Math.PI * 2,
-      baseX: (rand() - .5) * 76,
-      baseZ: (rand() - .5) * 76,
-      pathRadius: 12 + rand() * 22,
-      driftRadius: 2 + rand() * 4.5,
-      verticalAmp: .2 + rand() * .45,
-      headingBias: rand() * Math.PI * 2,
-      schoolOffset: i < 4 ? i * .55 : i < 7 ? (i - 4) * .45 : i * .2,
-    })
-  }
+  const updateMarine = createMarineLife(scene, rocks, rand)
 
   const particles = new Float32Array(900 * 3)
   for (let i = 0; i < 900; i++) {
@@ -349,11 +268,13 @@ export function createOcean(
   scene.add(plankton)
 
   const hullRadius = 2.5
-  const obstacles = rocks.map(([x, z, r]) => ({ center: new THREE.Vector3(x, r * .48, z), radius: r * 1.3 }))
+  const obstacles = rocks.map(([x, z, r]) => ({ center: new THREE.Vector3(x, r * .48, z), radius: r * 1.45 }))
   const navBarriers = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: Math.sqrt(Math.max(0, (o.radius + hullRadius) ** 2 - (CRUISE_Y - o.center.y) ** 2)) + .12 }))
   const navigator = new Navigator(navBarriers, obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: o.radius })), litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] })))
 
   const proposed = new THREE.Vector3()
+  const previousPosition = new THREE.Vector3()
+  const frameDelta = new THREE.Vector3()
   function clearance(position: THREE.Vector3) {
     return Math.min(...obstacles.map((o) => position.distanceTo(o.center) - o.radius - hullRadius))
   }
@@ -440,6 +361,7 @@ export function createOcean(
     }
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
 
+    previousPosition.copy(fish.position)
     let speed = 0
     let nextBlocked = false
     let turning = false
@@ -469,19 +391,16 @@ export function createOcean(
         }
       }
     } else if (s.running) {
-      const command = s.mode === 'cruise' ? 'forward' : s.drive
-      if (s.mode === 'cruise') { fish.rotation.y += dt * .44; turning = true }
-      if (command === 'left' || command === 'right') { fish.rotation.y += (command === 'left' ? 1 : -1) * dt * 1.55; turning = true }
-      const thrust = command === 'forward' ? (s.mode === 'cruise' ? 1.95 : 2.25) : command === 'reverse' ? -1.45 : 0
-      const vertical = command === 'rise' ? 1.3 : command === 'dive' ? -1.3 : 0
+      const { thrust, turn, vertical } = s.mode === 'cruise' ? {thrust:1.95,turn:.44,vertical:0} : movementAxes(s.drive)
+      if(turn){fish.rotation.y += turn * dt;turning=true}
       if (thrust || vertical) {
         proposed.copy(fish.position)
-        proposed.x += Math.sin(fish.rotation.y) * thrust * dt
-        proposed.z += Math.cos(fish.rotation.y) * thrust * dt
-        proposed.y += vertical * dt
+        proposed.x+=Math.sin(fish.rotation.y)*thrust*dt
+        proposed.z+=Math.cos(fish.rotation.y)*thrust*dt
+        proposed.y=Math.max(hullRadius,Math.min(NAV_DEPTH-hullRadius,proposed.y+vertical*dt))
         const nextClearance = clearance(proposed)
         const oldClearance = clearance(fish.position)
-        const inside = proposed.y >= hullRadius && proposed.y <= NAV_DEPTH - hullRadius && Math.abs(proposed.x) <= 90 && Math.abs(proposed.z) <= 90
+        const inside = proposed.y >= hullRadius && proposed.y <= NAV_DEPTH - hullRadius && Math.abs(proposed.x) <= NAV_BOUND && Math.abs(proposed.z) <= NAV_BOUND
         if (inside && (nextClearance >= 0 || nextClearance > oldClearance + 1e-6)) {
           speed = dt > 0 ? fish.position.distanceTo(proposed) / dt : 0
           fish.position.copy(proposed)
@@ -511,23 +430,7 @@ export function createOcean(
 
     for (let i = 0; i < plants.length; i++) plants[i].rotation.z = Math.sin(elapsed * 1.1 + i) * .07
     for (let i = 0; i < corals.length; i++) corals[i].rotation.y += Math.sin(elapsed * .7 + i) * .0008
-    for (let i = 0; i < starfishes.length; i++) starfishes[i].rotation.z = Math.sin(elapsed * .5 + i) * .04
-
-    for (let i = 0; i < ambientFish.length; i++) {
-      const info = ambientFish[i]
-      const t = elapsed * info.speed + info.phase
-      const nextT = t + .02
-      const x = info.baseX + Math.sin(t + info.headingBias) * info.pathRadius + Math.sin(t * .47 + info.schoolOffset) * info.driftRadius
-      const z = info.baseZ + Math.cos(t * .84 + info.headingBias) * (info.pathRadius * .72) + Math.sin(t * .22 + info.schoolOffset) * info.driftRadius * .6
-      const y = 2 + info.verticalAmp + Math.sin(t * .9 + info.schoolOffset) * info.verticalAmp
-      const nx = info.baseX + Math.sin(nextT + info.headingBias) * info.pathRadius + Math.sin(nextT * .47 + info.schoolOffset) * info.driftRadius
-      const nz = info.baseZ + Math.cos(nextT * .84 + info.headingBias) * (info.pathRadius * .72) + Math.sin(nextT * .22 + info.schoolOffset) * info.driftRadius * .6
-      info.group.position.set(x, y, z)
-      info.group.rotation.y = Math.atan2(nx - x, nz - z)
-      info.group.rotation.z = Math.sin(t * 2.5) * .08
-      const tailPlane = info.group.children.find((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.PlaneGeometry)
-      if (tailPlane) tailPlane.rotation.z = Math.sin(t * 7) * .24
-    }
+    updateMarine(dt,elapsed,fish.position)
 
     plankton.position.y = Math.sin(elapsed * .19) * .4
     surface.position.y = NAV_DEPTH + Math.sin(elapsed * .5) * .05
@@ -538,12 +441,15 @@ export function createOcean(
       view = s.view
       controls.enabled = view !== 'follow'
       if (view === 'orbit') {
-        camera.position.set(18, 11, 24)
+        camera.position.copy(fish.position).add(offset.set(15,8.2,20))
         controls.target.copy(fish.position)
       } else if (view === 'top') {
-        camera.position.set(0, 52, .01)
+        camera.position.copy(fish.position).add(offset.set(0,52,.01))
         controls.target.copy(fish.position)
       }
+    } else if (view !== 'follow') {
+      frameDelta.copy(fish.position).sub(previousPosition)
+      camera.position.add(frameDelta);controls.target.add(frameDelta)
     }
     if (view === 'follow') {
       offset.set(0, 3.4, -7.8).applyQuaternion(fish.quaternion).add(fish.position)

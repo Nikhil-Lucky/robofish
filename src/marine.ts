@@ -1,0 +1,128 @@
+import * as THREE from 'three'
+import { wrapAngle, NAV_BOUND } from './navigation'
+import type { Rock } from './worldLayout'
+
+const palettes = [
+  { body: 0xe8a13e, back: 0xa84c1b, belly: 0xf9d7a0, stripe: 0xf8f4df, fin: 0xd07129 }, // clownfish-inspired
+  { body: 0x305eb7, back: 0x1d2f66, belly: 0x92c4eb, stripe: 0x203355, fin: 0xefce46 }, // blue tang-inspired
+  { body: 0xc3c6b4, back: 0x536c73, belly: 0xe6dfd1, stripe: 0x303f4a, fin: 0xbac0ae }, // angelfish-inspired
+  { body: 0x99b8c2, back: 0x36728b, belly: 0xe1e6d7, stripe: 0x4ba4b9, fin: 0x829a9d }, // schooling fish
+]
+
+type Swimmer = { group: THREE.Group; tail: THREE.Group; goal: THREE.Vector3; heading: number; pitch: number; speed: number; phase: number; time: number }
+const material = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: .53, metalness: 0 })
+
+// All anatomy uses +Z as the forward direction, exactly like the steering logic.
+function createFish(species: number, scale: number) {
+  const palette = palettes[species]
+  const group = new THREE.Group()
+  group.scale.setScalar(scale)
+  const profile = species === 2 ? { width: .17, height: .66, length: .87 } : species === 1 ? { width: .21, height: .51, length: 1 } : species === 0 ? { width: .27, height: .43, length: 1.02 } : { width: .18, height: .28, length: 1.17 }
+  const verts: number[] = [], colors: number[] = [], indices: number[] = []
+  const rings = 36, sides = 24
+  const base = new THREE.Color(palette.body), back = new THREE.Color(palette.back), belly = new THREE.Color(palette.belly), stripe = new THREE.Color(palette.stripe)
+  for (let i=0;i<=rings;i++) {
+    const u=i/rings, z=(u*1.62-.82)*profile.length
+    const fullness = Math.max(.025, Math.sin(Math.PI*u)**.75 * (.66+.55*u))
+    for(let j=0;j<sides;j++) {
+      const a=j/sides*Math.PI*2, y=Math.sin(a), x=Math.cos(a)
+      const taper = 1-.20*Math.max(0,(u-.80)/.20)
+      verts.push(x*profile.width*fullness, y*profile.height*fullness*taper, z)
+      const c=base.clone().lerp(y>0?back:belly,Math.abs(y)*.64)
+      if (species===0 || species===2) {
+        const marks=species===0?[.24,.59,.83]:[.22,.45,.68,.86]
+        if(marks.some(m=>Math.abs(u-m + y*.026)<(species===0?.045:.033))) c.lerp(stripe,.94)
+      } else if(species===1 && u>.24&&u<.73&&y>.04&&y<.65) c.lerp(stripe,.9)
+      else if(species===3&&Math.abs(y+.10)<.14) c.lerp(stripe,.7)
+      colors.push(c.r,c.g,c.b)
+      if(i<rings){const a0=i*sides+j,b0=i*sides+(j+1)%sides,c0=a0+sides,d0=b0+sides;indices.push(a0,b0,c0,b0,d0,c0)}
+    }
+  }
+  const geometry=new THREE.BufferGeometry()
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(verts,3))
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+  geometry.setIndex(indices);geometry.computeVertexNormals()
+  group.add(new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.47,side:THREE.DoubleSide})))
+  const finMat=new THREE.MeshStandardMaterial({color:palette.fin,roughness:.7,side:THREE.DoubleSide,transparent:true,opacity:.91})
+  // Each fin has a curved polygon outline, rather than a flat rectangular paddle.
+  function fin(parent: THREE.Object3D, coords: [number,number][], x=0,y=0,z=0) {
+    const shape=new THREE.Shape();shape.moveTo(coords[0][0],coords[0][1])
+    for(const point of coords.slice(1)) shape.lineTo(point[0],point[1])
+    shape.closePath()
+    const f=new THREE.Mesh(new THREE.ShapeGeometry(shape),finMat)
+    f.rotation.y=-Math.PI/2;f.position.set(x,y,z);parent.add(f);return f
+  }
+  const tail=new THREE.Group();tail.position.z=-.78*profile.length;group.add(tail)
+  fin(tail,[[.03,.09],[-.25,.24],[-.50,.39],[-.39,.10],[-.30,0],[-.39,-.10],[-.50,-.39],[-.25,-.24],[.03,-.09]])
+  const h=profile.height
+  fin(group,[[.48,h*.50],[.28,h*.95],[-.03,h*(species===2?1.9:1.38)],[-.30,h*1.15],[-.67,h*.37]])
+  fin(group,[[.08,-h*.75],[-.13,-h*(species===2?1.65:1.18)],[-.59,-h*.4],[-.32,-h*.36]])
+  const eyeWhite=material(0xc6b88c), pupil=material(0x12191c)
+  for(const sign of [-1,1]) {
+    const eye=new THREE.Mesh(new THREE.SphereGeometry(.068,12,8),eyeWhite);eye.position.set(sign*profile.width*.58,h*.16,.57*profile.length);group.add(eye)
+    const dot=new THREE.Mesh(new THREE.SphereGeometry(.041,10,8),pupil);dot.position.copy(eye.position);dot.position.x+=sign*.043;group.add(dot)
+    const pectoral=fin(group,[[.12,.03],[-.13,-.03],[-.36,-.24],[-.15,-.25],[.02,-.07]],sign*profile.width*.85,-h*.15,.18)
+    pectoral.rotation.z=sign*.8
+  }
+  return {group,tail}
+}
+
+export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () => number) {
+  const swimmers: Swimmer[]=[]
+  const boundary=NAV_BOUND-7
+  const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n))
+  function valid(x:number,y:number,z:number) {
+    return Math.abs(x)<boundary&&Math.abs(z)<boundary&&rocks.every(([rx,rz,r])=>Math.hypot(x-rx,y-r*.48,z-rz)>r*1.45+.9)
+  }
+  function chooseGoal(p: THREE.Vector3, heading: number) {
+    for(let i=0;i<40;i++) {
+      const angle=heading+(random()-.5)*(i<18?2.3:Math.PI*2)
+      const range=9+random()*26
+      const x=clamp(p.x+Math.sin(angle)*range,-boundary+2,boundary-2)
+      const z=clamp(p.z+Math.cos(angle)*range,-boundary+2,boundary-2)
+      const y=clamp(p.y+(random()-.5)*2.5,1.9,9.3)
+      if(valid(x,y,z)&&Math.hypot(x-p.x,z-p.z)>4)return new THREE.Vector3(x,y,z)
+    }
+    return new THREE.Vector3(0,8,0)
+  }
+  for(let i=0;i<22;i++) {
+    const species=i%4
+    const {group,tail}=createFish(species, species===3?.65+random()*.22:.85+random()*.4)
+    for(let j=0;j<100;j++) {
+      const range=i<9?17:boundary-2
+      const x=(random()-.5)*range*2,z=(random()-.5)*range*2,y=2.7+random()*5.3
+      if(valid(x,y,z)&&Math.hypot(x,z-2.6)>3){group.position.set(x,y,z);break}
+    }
+    const heading=random()*Math.PI*2
+    group.rotation.y=heading;scene.add(group)
+    swimmers.push({group,tail,heading,pitch:0,goal:chooseGoal(group.position,heading),speed:.65+random()*.65,phase:random()*Math.PI*2,time:0})
+  }
+  const proposed=new THREE.Vector3()
+  return function updateMarine(dt:number,elapsed:number,robot:THREE.Vector3) {
+    for(const fish of swimmers) {
+      const p=fish.group.position
+      fish.time+=dt
+      if(p.distanceTo(fish.goal)<2||fish.time>32){fish.goal=chooseGoal(p,fish.heading);fish.time=0}
+      let dx=fish.goal.x-p.x,dz=fish.goal.z-p.z
+      const d=Math.max(.001,Math.hypot(dx,dz));dx/=d;dz/=d
+      for(const [x,z,r] of rocks) {
+        if(p.y>r*1.6+1)continue
+        const ax=p.x-x,az=p.z-z,dist=Math.hypot(ax,az),avoid=r*1.45+4
+        if(dist<avoid&&dist>.001){const force=(1-dist/avoid)*3.5;dx+=ax/dist*force;dz+=az/dist*force}
+      }
+      const ax=p.x-robot.x,az=p.z-robot.z,dist=Math.hypot(ax,az)
+      if(dist<5&&dist>.001&&Math.abs(p.y-robot.y)<2.5){dx+=ax/dist*(1-dist/5)*2.8;dz+=az/dist*(1-dist/5)*2.8}
+      const desired=Math.atan2(dx,dz),delta=wrapAngle(desired-fish.heading)
+      fish.heading+=clamp(delta,-.8*dt,.8*dt)
+      const pitchTarget=clamp(Math.atan2(fish.goal.y-p.y,Math.max(4,d)),-.18,.18)
+      fish.pitch+=(pitchTarget-fish.pitch)*Math.min(1,dt*2)
+      const speed=fish.speed*(1-Math.min(.65,Math.abs(delta)*.25))
+      proposed.set(p.x+Math.sin(fish.heading)*Math.cos(fish.pitch)*speed*dt,p.y+Math.sin(fish.pitch)*speed*dt,p.z+Math.cos(fish.heading)*Math.cos(fish.pitch)*speed*dt)
+      if(valid(proposed.x,proposed.y,proposed.z))p.copy(proposed)
+      else{fish.goal=chooseGoal(p,fish.heading+Math.PI*.6);fish.time=0}
+      // YXZ makes yaw followed by local pitch; forward displacement and model axis agree.
+      fish.group.rotation.set(-fish.pitch,fish.heading,-clamp(delta,-.5,.5)*.18,'YXZ')
+      fish.tail.rotation.y=Math.sin(elapsed*(5+fish.speed*2)+fish.phase)*.31
+    }
+  }
+}

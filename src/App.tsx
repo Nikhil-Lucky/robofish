@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createOcean, sceneCounts } from './ocean'
-import type { Drive, OceanSettings, Telemetry, ViewMode } from './ocean'
+import type { OceanSettings, Telemetry, ViewMode } from './ocean'
+import type { Drive } from './movement'
 import { defaultVision, processCameraFrame } from './vision'
 import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
@@ -28,7 +29,17 @@ function App() {
   const [visibility, setVisibility] = useState(85)
   const [view, setView] = useState<ViewMode>('orbit')
   const [mode, setMode] = useState<OceanSettings['mode']>('manual')
-  const [drive, setDrive] = useState<Drive>('idle')
+  const [drive, setDrive] = useState<Drive[]>([])
+  const heldInputs = useRef(new Map<string, Drive>())
+  const holdInput = useCallback((source: string, command: Drive) => {
+    if (heldInputs.current.get(source) === command) return
+    heldInputs.current.set(source, command)
+    setDrive([...new Set(heldInputs.current.values())])
+  }, [])
+  const releaseInput = useCallback((source: string) => {
+    if (heldInputs.current.delete(source)) setDrive([...new Set(heldInputs.current.values())])
+  }, [])
+  const clearInputs = useCallback(() => { heldInputs.current.clear(); setDrive([]) }, [])
   const [reset, setReset] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
   const [cameraEnabled, setCameraEnabled] = useState(true)
@@ -52,7 +63,7 @@ function App() {
   }, [vision])
 
   const host = useRef<HTMLDivElement>(null)
-  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: 'idle', cameraEnabled: true })
+  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true })
   useEffect(() => {
     settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled }
   }, [running, visibility, view, reset, mode, drive, cameraEnabled])
@@ -100,13 +111,15 @@ function App() {
     function down(event: KeyboardEvent) {
       if (event.target instanceof HTMLElement && (event.target.matches('input, textarea, select') || event.target.isContentEditable)) return
       const command = keys[event.key.toLowerCase()]
-      if (command && running && mode === 'manual') { event.preventDefault(); setDrive(command) }
+      if (command && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        holdInput(`key:${event.code}`, command)
+      }
     }
     function up(event: KeyboardEvent) {
-      const command = keys[event.key.toLowerCase()]
-      if (command) setDrive((current) => current === command ? 'idle' : current)
+      releaseInput(`key:${event.code}`)
     }
-    function stop() { setDrive('idle') }
+    function stop() { clearInputs() }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', stop)
@@ -117,11 +130,11 @@ function App() {
       window.removeEventListener('blur', stop)
       document.removeEventListener('visibilitychange', stop)
     }
-  }, [running, mode])
+  }, [running, mode, holdInput, releaseInput, clearInputs])
 
   function resetScene() {
     setRunning(false)
-    setDrive('idle')
+    clearInputs()
     setVisibility(85)
     setView('orbit')
     setMode('manual')
@@ -132,7 +145,7 @@ function App() {
   }
 
   function toggleRunning() {
-    setDrive('idle')
+    clearInputs()
     setRunning((v) => !v)
   }
 
@@ -231,7 +244,7 @@ function App() {
               <div className="control-body">
                 <div className="mode-switch" role="group" aria-label="Movement mode">
                   {(['manual', 'auto', 'cruise'] as const).map((m) => (
-                    <button key={m} aria-pressed={mode === m} onClick={() => { setDrive('idle'); setMode(m) }}>
+                    <button key={m} aria-pressed={mode === m} onClick={() => { clearInputs(); setMode(m) }}>
                       {m === 'manual' ? 'Manual' : m === 'auto' ? 'Auto' : 'Cruise'}
                     </button>
                   ))}
@@ -244,15 +257,15 @@ function App() {
                           key={m.id}
                           className={`drive-${m.id}`}
                           disabled={!running}
-                          data-held={drive === m.id}
+                          data-held={drive.includes(m.id)}
                           aria-label={m.label}
-                          onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrive(m.id) }}
-                          onPointerUp={() => setDrive((current) => current === m.id ? 'idle' : current)}
-                          onPointerCancel={() => setDrive('idle')}
-                          onLostPointerCapture={() => setDrive((current) => current === m.id ? 'idle' : current)}
-                          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setDrive(m.id) } }}
-                          onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setDrive('idle') } }}
-                          onBlur={() => setDrive((current) => current === m.id ? 'idle' : current)}
+                          onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); holdInput(`pointer:${e.pointerId}`, m.id) }}
+                          onPointerUp={(e) => releaseInput(`pointer:${e.pointerId}`)}
+                          onPointerCancel={(e) => releaseInput(`pointer:${e.pointerId}`)}
+                          onLostPointerCapture={(e) => releaseInput(`pointer:${e.pointerId}`)}
+                          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); holdInput(`button:${m.id}:${e.code}`, m.id) } }}
+                          onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); releaseInput(`button:${m.id}:${e.code}`) } }}
+                          onBlur={() => { releaseInput(`button:${m.id}:Space`); releaseInput(`button:${m.id}:Enter`) }}
                         >
                           <span aria-hidden="true">{m.glyph}</span>
                           <small>{m.label}</small>
@@ -260,7 +273,7 @@ function App() {
                         </button>
                       ))}
                     </div>
-                    <p className="hint">Hold a control or use W A S D Q E.</p>
+                    <p className="hint">Combine controls: W + A to turn while swimming, W + Q to ascend, W + E to descend.</p>
                   </>
                 ) : (
                   <p className="hint cruise-hint">{mode === 'auto' ? 'Searches, plans safe paths and approaches debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
