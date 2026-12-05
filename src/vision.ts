@@ -1,8 +1,53 @@
-export type VisionSettings = { correction: boolean; denoise: boolean; contrast: boolean; strength: number }
-export const defaultVision: VisionSettings = { correction: true, denoise: true, contrast: true, strength: 65 }
-export type VisionStats = { milliseconds: number; brightnessBefore: number; brightnessAfter: number }
+export type VisionSettings = { correction: boolean; denoise: boolean; contrast: boolean; strength: number; blur: number; sharpen: boolean }
+export const defaultVision: VisionSettings = { correction: true, denoise: true, contrast: true, strength: 65, blur: 0, sharpen: true }
+export type VisionStats = { milliseconds: number; brightnessBefore: number; brightnessAfter: number; clarityBefore: number; clarityAfter: number }
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
 const luminance = (r: number, g: number, b: number) => .2126*r + .7152*g + .0722*b
+
+// Separable box blur with edge replication. The original camera pixels remain untouched.
+export function blurPixels(input: Uint8ClampedArray,width:number,height:number,radius:number) {
+  if(width<1||height<1||input.length!==width*height*4)throw new Error('Invalid frame dimensions')
+  const r=Math.round(clamp(radius,0,8))
+  if(!r)return new Uint8ClampedArray(input)
+  const temp=new Uint8ClampedArray(input),out=new Uint8ClampedArray(input),diameter=r*2+1
+  for(let y=0;y<height;y++)for(let c=0;c<3;c++){
+    let sum=0
+    for(let k=-r;k<=r;k++)sum+=input[(y*width+clamp(k,0,width-1))*4+c]
+    for(let x=0;x<width;x++){
+      temp[(y*width+x)*4+c]=sum/diameter
+      sum+=input[(y*width+clamp(x+r+1,0,width-1))*4+c]-input[(y*width+clamp(x-r,0,width-1))*4+c]
+    }
+  }
+  for(let x=0;x<width;x++)for(let c=0;c<3;c++){
+    let sum=0
+    for(let k=-r;k<=r;k++)sum+=temp[(clamp(k,0,height-1)*width+x)*4+c]
+    for(let y=0;y<height;y++){
+      out[(y*width+x)*4+c]=sum/diameter
+      sum+=temp[(clamp(y+r+1,0,height-1)*width+x)*4+c]-temp[(clamp(y-r,0,height-1)*width+x)*4+c]
+    }
+  }
+  return out
+}
+// Relative edge-strength score, not a calibrated blur probability or YOLO accuracy.
+export function edgeClarity(p:Uint8ClampedArray,w:number,h:number) {
+  if(w<3||h<3)return 0
+  const gray=(i:number)=>luminance(p[i],p[i+1],p[i+2])
+  let squares=0,count=0
+  for(let y=1;y<h-1;y+=2)for(let x=1;x<w-1;x+=2){
+    const i=(y*w+x)*4,lap=4*gray(i)-gray(i-4)-gray(i+4)-gray(i-w*4)-gray(i+w*4)
+    squares+=lap*lap;count++
+  }
+  return 100*(1-Math.exp(-Math.sqrt(squares/Math.max(1,count))/20))
+}
+export function sharpenPixels(input:Uint8ClampedArray,w:number,h:number,strength:number) {
+  const output=new Uint8ClampedArray(input),amount=clamp(strength,0,1)*.85
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++)for(let c=0;c<3;c++){
+    const i=(y*w+x)*4+c,center=input[i]
+    const detail=center-(input[i-4]+input[i+4]+input[i-w*4]+input[i+w*4])/4
+    output[i]=center+clamp(detail,-35,35)*amount
+  }
+  return output
+}
 
 // Operates on captured RGBA pixels, never on scene metadata.
 export function enhancePixels(input: Uint8ClampedArray, width: number, height: number, config: VisionSettings) {
@@ -41,17 +86,22 @@ export function enhancePixels(input: Uint8ClampedArray, width: number, height: n
       result[i]=cr+(sr/weight-cr)*strength; result[i+1]=cg+(sg/weight-cg)*strength; result[i+2]=cb+(sb/weight-cb)*strength
     }
   }
-  for(let i=0;i<result.length;i+=4) after+=luminance(result[i],result[i+1],result[i+2])
-  return { pixels: result, brightnessBefore: before/count/255*100, brightnessAfter: after/count/255*100 }
+  const final = config.sharpen && strength>0 ? sharpenPixels(result,width,height,strength) : result
+  for(let i=0;i<final.length;i+=4) after+=luminance(final[i],final[i+1],final[i+2])
+  return { pixels: final, brightnessBefore: before/count/255*100, brightnessAfter: after/count/255*100 }
 }
 
-export function processCameraFrame(raw: HTMLCanvasElement, enhanced: HTMLCanvasElement, config: VisionSettings): VisionStats | null {
-  const source=raw.getContext('2d'), target=enhanced.getContext('2d')
-  if(!source || !target) return null
+export function processCameraFrame(captured: HTMLCanvasElement, raw: HTMLCanvasElement, enhanced: HTMLCanvasElement, config: VisionSettings): VisionStats | null {
+  const source=captured.getContext('2d'), rawTarget=raw.getContext('2d'), target=enhanced.getContext('2d')
+  if(!source || !rawTarget || !target) return null
   const start=performance.now()
-  const frame=source.getImageData(0,0,raw.width,raw.height)
-  const result=enhancePixels(frame.data,raw.width,raw.height,config)
+  const frame=source.getImageData(0,0,captured.width,captured.height)
+  if(config.blur>0)frame.data.set(blurPixels(frame.data,captured.width,captured.height,config.blur))
+  rawTarget.putImageData(frame,0,0)
+  const clarityBefore=edgeClarity(frame.data,captured.width,captured.height)
+  const result=enhancePixels(frame.data,captured.width,captured.height,config)
+  const clarityAfter=edgeClarity(result.pixels,captured.width,captured.height)
   frame.data.set(result.pixels)
   target.putImageData(frame,0,0)
-  return { milliseconds: performance.now()-start, brightnessBefore:result.brightnessBefore, brightnessAfter:result.brightnessAfter }
+  return { milliseconds: performance.now()-start, brightnessBefore:result.brightnessBefore, brightnessAfter:result.brightnessAfter, clarityBefore, clarityAfter }
 }

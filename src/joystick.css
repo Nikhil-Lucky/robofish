@@ -1,0 +1,10 @@
+.mobile-pilot {display:none;position:absolute;bottom:12px;left:12px;right:12px;z-index:3;justify-content:space-between;align-items:flex-end;pointer-events:none;}
+.joystick-area,.depth-pad {pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;}
+.joystick-ring {width:clamp(96px,29vw,132px);aspect-ratio:1;position:relative;border:1px solid #9de7dc99;background:#07232ed9;border-radius:50%;box-shadow:0 4px 14px #071c2777,inset 0 0 0 10px #75cfc00d;touch-action:none;cursor:grab;color:#a9e7de;}
+.joystick-ring:active {cursor:grabbing;}
+.joystick-ring>span {position:absolute;line-height:1;font-size:16px;pointer-events:none;}
+.joy-n {top:5px;left:50%;transform:translateX(-50%);}.joy-s {bottom:5px;left:50%;transform:translateX(-50%);}.joy-w {left:6px;top:50%;transform:translateY(-50%);}.joy-e {right:6px;top:50%;transform:translateY(-50%);}
+.joystick-knob {width:31%;aspect-ratio:1;position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:#76ddcd;border:2px solid #b7f2e7;box-shadow:0 2px 10px #09232c99;pointer-events:none;}
+.depth-pad {display:grid;gap:7px;}.depth-pad button {width:64px;min-height:48px;display:grid;place-items:center;gap:2px;border:1px solid #76c9c099;border-radius:10px;background:#0a2937e8;color:#c3f2eb;padding:5px;touch-action:none;}.depth-pad button span {font-size:20px;line-height:1;}.depth-pad button small {font-size:10px;}.depth-pad button[data-held=true] {background:#76ddcd;color:#092d32;}
+.blur-settings {border-top:1px solid #29404a;margin-top:14px;padding-top:13px;}.clarity-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px;}.clarity-metrics>div {display:grid;gap:4px;border-radius:7px;background:#132d37;padding:9px;}.clarity-metrics span {font-size:11px;color:#a5bbc2;}.clarity-metrics strong {font-size:17px;color:#8be1d4;font-variant-numeric:tabular-nums;}
+@media (pointer:coarse),(max-width:760px) {.mobile-pilot {display:flex;}.viewport:has(.mobile-pilot) .scene-note {display:none;}.viewport:has(.mobile-pilot) .quick-feedback {max-width:160px;}}

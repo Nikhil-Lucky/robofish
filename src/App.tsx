@@ -1,7 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { createOcean, sceneCounts } from './ocean'
 import type { OceanSettings, OnboardView, Telemetry, ViewMode } from './ocean'
-import type { Drive } from './movement'
+import type { Drive, JoystickInput } from './movement'
+import Joystick from './Joystick'
+import './joystick.css'
 import { defaultVision, processCameraFrame } from './vision'
 import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
@@ -58,6 +60,7 @@ function App() {
   const [view, setView] = useState<ViewMode>('orbit')
   const [mode, setMode] = useState<OceanSettings['mode']>('manual')
   const [drive, setDrive] = useState<Drive[]>([])
+  const [joystick,setJoystick] = useState<JoystickInput>({x:0,y:0})
   const heldInputs = useRef(new Map<string, Drive>())
   const holdInput = useCallback((source: string, command: Drive) => {
     if (heldInputs.current.get(source) === command) return
@@ -67,7 +70,7 @@ function App() {
   const releaseInput = useCallback((source: string) => {
     if (heldInputs.current.delete(source)) setDrive([...new Set(heldInputs.current.values())])
   }, [])
-  const clearInputs = useCallback(() => { heldInputs.current.clear(); setDrive([]) }, [])
+  const clearInputs = useCallback(() => { heldInputs.current.clear(); setDrive([]); setJoystick({x:0,y:0}) }, [])
   const [reset, setReset] = useState(0)
   const [collectRequest, setCollectRequest] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
@@ -81,28 +84,33 @@ function App() {
   const visionRef = useRef(vision)
   const frameReady = useRef(false)
   const lastStats = useRef(-Infinity)
+  const capturedFeed = useRef<HTMLCanvasElement>(null)
   const feed = useRef<HTMLCanvasElement>(null)
   const enhancedFeed = useRef<HTMLCanvasElement>(null)
 
-  useEffect(() => {
-    visionRef.current = vision
-    if (frameReady.current && feed.current && enhancedFeed.current) {
-      try { processCameraFrame(feed.current, enhancedFeed.current, vision) }
-      catch (error) { console.error('Frame enhancement failed', error) }
+  function changeVision(next: VisionSettings) {
+    visionRef.current = next
+    setVision(next)
+    if(frameReady.current && capturedFeed.current && feed.current && enhancedFeed.current) {
+      try {
+        const stats=processCameraFrame(capturedFeed.current,feed.current,enhancedFeed.current,next)
+        if(stats){setVisionStats(stats);setVisionError(false)}
+      } catch(error) { console.error('Frame enhancement failed',error);setVisionError(true) }
     }
-  }, [vision])
+  }
 
   const host = useRef<HTMLDivElement>(null)
   const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:false, visionEpoch:0 })
   useEffect(() => {
-    settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest, visionNavigation, visionEpoch }
-  }, [running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest, visionNavigation, visionEpoch])
+    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch }
+  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch])
 
   useEffect(() => {
     const node = host.current
-    const cameraCanvas = feed.current
+    const cameraCanvas = capturedFeed.current
+    const rawCanvas = feed.current
     const enhancedCanvas = enhancedFeed.current
-    if (!node || !cameraCanvas || !enhancedCanvas) return
+    if (!node || !cameraCanvas || !rawCanvas || !enhancedCanvas) return
     frameReady.current = false
     lastStats.current = -Infinity
     try {
@@ -116,7 +124,7 @@ function App() {
           setOnboardView(capturedView)
           visionFrame.current=null
           try {
-            const stats = processCameraFrame(cameraCanvas, enhancedCanvas, visionRef.current)
+            const stats = processCameraFrame(cameraCanvas, rawCanvas, enhancedCanvas, visionRef.current)
             if(stats) visionFrame.current=capturedFrame
             const now = performance.now()
             if (stats && now - lastStats.current >= 500) {
@@ -182,7 +190,7 @@ function App() {
     setView('orbit')
     setMode('manual')
     setCameraEnabled(true)
-    setVision(defaultVision)
+    changeVision(defaultVision)
     setCameraView('enhanced')
     setTelemetry(initial)
     setReset((n) => n + 1)
@@ -289,6 +297,12 @@ function App() {
                   </button>
                   {collectionMessage && collectionMessage !== 'Ready' && (mode === 'manual' || mode === 'auto') && <span className="quick-feedback" role="status">{collectionMessage}</span>}
                 </div>
+                {mode === 'manual' && running && <div className="mobile-pilot">
+                  <Joystick value={joystick} onChange={setJoystick} disabled={!running}/>
+                  <div className="depth-pad" aria-label="Touch depth controls">
+                    {moves.filter(m=>m.id==='rise'||m.id==='dive').map(m=><button key={m.id} type="button" aria-label={m.label} data-held={drive.includes(m.id)} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);holdInput(`depth:${e.pointerId}`,m.id)}} onPointerUp={e=>releaseInput(`depth:${e.pointerId}`)} onPointerCancel={e=>releaseInput(`depth:${e.pointerId}`)} onLostPointerCapture={e=>releaseInput(`depth:${e.pointerId}`)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();holdInput(`depthkey:${m.id}`,m.id)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();releaseInput(`depthkey:${m.id}`)}}} onBlur={()=>releaseInput(`depthkey:${m.id}`)}><span aria-hidden="true">{m.id==='rise'?'↑':'↓'}</span><small>{m.label}</small></button>)}
+                  </div>
+                </div>}
                 {view !== 'follow' && (
                   <div className="scene-note">
                     Drag to rotate
@@ -368,11 +382,12 @@ function App() {
                 <h2>Onboard camera</h2>
                 <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
               </div>
+              <canvas ref={capturedFeed} width={640} height={360} hidden aria-hidden="true"/>
               <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
                 <div className="camera-screen" hidden={cameraView === 'enhanced'}>
                   <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
                   {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
-                  <span className="camera-label">RAW</span>
+                  <span className="camera-label">{vision.blur>0?`RAW - BLUR ${vision.blur}`:'RAW'}</span>
                 </div>
                 <div className="camera-screen" hidden={cameraView === 'raw'}>
                   <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
@@ -417,16 +432,25 @@ function App() {
                     { id: 'correction', label: 'Colour correction' },
                     { id: 'denoise', label: 'Noise reduction' },
                     { id: 'contrast', label: 'Contrast enhancement' },
+                    { id: 'sharpen', label: 'Image sharpening' },
                   ] as const).map((option) => (
                     <label className="vision-toggle" key={option.id}>
                       <span>{option.label}</span>
-                      <input type="checkbox" checked={vision[option.id]} onChange={(e) => setVision((v) => ({ ...v, [option.id]: e.target.checked }))} />
+                      <input type="checkbox" checked={vision[option.id]} onChange={(e) => changeVision({ ...vision, [option.id]: e.target.checked })} />
                     </label>
                   ))}
                 </div>
                 <label htmlFor="vision-strength">Enhancement strength <strong>{vision.strength}%</strong></label>
-                <input id="vision-strength" type="range" min="0" max="100" value={vision.strength} onChange={(e) => setVision((v) => ({ ...v, strength: Number(e.target.value) }))} />
-                <button className="vision-reset" onClick={() => setVision(defaultVision)}>Reset enhancement</button>
+                <input id="vision-strength" type="range" min="0" max="100" value={vision.strength} onChange={(e) => changeVision({ ...vision, strength: Number(e.target.value) })} />
+                <div className="blur-settings">
+                  <label htmlFor="camera-blur">Simulated camera blur <strong>{vision.blur} px</strong></label>
+                  <input id="camera-blur" type="range" min="0" max="8" step="1" value={vision.blur} onChange={e=>changeVision({...vision,blur:Number(e.target.value)})}/>
+                  <div className="scale"><span>Clear</span><span>Severe blur</span></div>
+                  <div className="clarity-metrics"><div><span>Raw edge clarity</span><strong>{visionStats?visionStats.clarityBefore.toFixed(1):'-'}</strong></div><div><span>Enhanced edge clarity</span><strong>{visionStats?visionStats.clarityAfter.toFixed(1):'-'}</strong></div></div>
+                  {visionStats && <p className="hint" role="status">{visionStats.clarityBefore<12?'Low edge detail - possible blur or low-texture scene':'Edge detail present'}</p>}
+                  <p className="hint">Relative edge scores (0-100), not detection accuracy. Sharpening cannot recover lost detail. YOLO uses the enhanced feed; sensor-guided collection remains available.</p>
+                </div>
+                <button className="vision-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
               </div>
             </section>
 

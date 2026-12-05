@@ -4,6 +4,7 @@ import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { Collector } from './collection'
 import type { CollectionSnapshot } from './collection'
 import { movementAxes } from './movement'
+import type { JoystickInput } from './movement'
 import type { Drive } from './movement'
 import { generateWorld } from './worldLayout'
 import { createMarineLife } from './marine'
@@ -19,7 +20,7 @@ import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNaviga
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = 12
@@ -544,7 +545,7 @@ export function createOcean(
         }
       }
     } else if (s.running) {
-      const { thrust, turn, vertical } = s.mode === 'cruise' ? {thrust:1.95,turn:.44,vertical:0} : movementAxes(s.drive)
+      const { thrust, turn, vertical } = s.mode === 'cruise' ? {thrust:1.95,turn:.44,vertical:0} : movementAxes(s.drive,s.joystick)
       if(turn){fish.rotation.y += turn * dt;turning=true}
       if (thrust || vertical) {
         proposed.copy(fish.position)
