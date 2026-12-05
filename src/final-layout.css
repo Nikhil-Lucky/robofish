@@ -31,7 +31,7 @@
 .mission-export {display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px;padding:10px 16px;background:#76ddcd;color:#092d32;border:1px solid #76ddcd;border-radius:9px;font-size:13px;font-weight:700;white-space:nowrap;}
 .mission-export svg {width:19px;height:19px;flex:none;}
 .mission-export:disabled,.report-actions button:disabled {opacity:.45;cursor:not-allowed;}
-@media(max-width:520px){.mission-intro{align-items:stretch;flex-direction:column;gap:12px;}.mission-export{align-self:flex-start;}}
+
 
 /* Mission controls directly below the simulation; consistent aligned lower rows. */
 .hero-main { display:grid; gap:14px; align-content:start; min-width:0; }
@@ -54,3 +54,24 @@
 .project-footer a:focus-visible { outline:2px solid #82dfd0; outline-offset:3px; }
 @media (min-width:761px) and (max-width:1024px) { .final-support { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:760px) { .hero-controls,.final-support { grid-template-columns:minmax(0,1fr); gap:12px; } .app-shell .project-footer { grid-template-columns:minmax(0,1fr); gap:18px; padding:20px 4px 10px; text-align:center; } .project-footer .footer-links { align-items:center; } }
+
+/* Compact mission header on desktop and mobile. */
+.app-shell > main { padding-top:16px; }
+.app-shell .mission-intro { display:flex; flex-direction:row; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.mission-intro h1 { margin:0; min-width:0; font-size:clamp(23px,3vw,38px); line-height:1.15; }
+.mission-intro .mission-export { flex:0 0 auto; align-self:center; }
+.app-shell .metrics { margin-bottom:12px; }
+@media (max-width:760px) {
+  .app-shell .topbar { min-height:52px; padding:8px 12px; }
+  .app-shell .brand-icon { width:32px; height:32px; }
+  .app-shell .brand-icon svg { width:24px; height:24px; }
+  .app-shell > main { padding-top:10px; }
+  .app-shell .mission-intro { gap:8px; margin-bottom:10px; }
+  .mission-intro h1 { font-size:clamp(18px,5.5vw,25px); letter-spacing:-.65px; }
+  .mission-intro .mission-export { padding:7px 10px; gap:6px; min-height:44px; font-size:12px; }
+  .mission-intro .mission-export svg { width:16px; height:16px; }
+  .app-shell .metrics { gap:8px; margin-bottom:10px; }
+  .app-shell .metric { padding:8px 10px; gap:3px; }
+  .app-shell .metric strong { font-size:23px; }
+  .app-shell .workspace,.app-shell .hero-main,.app-shell .hero-grid { gap:10px; }
+}

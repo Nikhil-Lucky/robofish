@@ -257,8 +257,7 @@ function App() {
 
       <main>
         <section className="intro mission-intro">
-          <div><h1>Mission Control</h1>
-          <p>Autonomous underwater waste detection and collection</p></div>
+          <h1>Mission Control</h1>
           <button className="mission-export" disabled={!hasMissionData} onClick={() => downloadMissionReport(reportData, 'csv')} title={hasMissionData ? 'Download complete mission CSV' : 'Start the simulation to record mission data'}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
             Export data
