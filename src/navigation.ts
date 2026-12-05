@@ -171,6 +171,11 @@ export class Navigator {
     this.failed.clear()
   }
 
+  recordCollection(item: Debris) {
+    this.discovered.set(item.id, item)
+    this.inspected.add(item.id)
+  }
+
   addDistance(n: number) { this.traveled += n }
   blocked() { this.path = []; if (this.target) this.failed.add(this.target.id); this.target = null; this.status = 'No safe route' }
 
@@ -189,7 +194,7 @@ export class Navigator {
     }
   }
 
-  update(position: Point, heading: number, dt: number, visibility: number): { heading: number; speed: number } {
+  update(position: Point, heading: number, dt: number, visibility: number): { heading: number; speed: number; pickup?: Debris } {
     this.scanClock += dt
     let found = false
     if (this.scanClock >= .25) {
@@ -214,10 +219,9 @@ export class Navigator {
     if (!this.path.length && this.target) {
       const delta = wrapAngle(Math.atan2(this.target.x - position.x, this.target.z - position.z) - heading)
       if (Math.abs(delta) > .08) return { heading: heading + Math.max(-1.8 * dt, Math.min(1.8 * dt, delta)), speed: 0 }
-      this.inspected.add(this.target.id)
       this.status = 'Target reached'
       this.hold = 1.2
-      return { heading, speed: 0 }
+      return { heading, speed: 0, pickup: this.target }
     }
     if (this.inspected.size === this.debris.length) { this.status = 'Complete'; return { heading, speed: 0 } }
     if (!this.path.length) {
@@ -242,7 +246,7 @@ export class Navigator {
       }
       if (!this.path.length) { this.status = this.inspected.size === this.debris.length ? 'Complete' : 'No safe route'; return { heading, speed: 0 } }
     }
-    while (this.path.length && distance(position, this.path[0]) < .18) this.path.shift()
+    while (this.path.length && distance(position, this.path[0]) < .00001) this.path.shift()
     if (!this.path.length) return { heading, speed: 0 }
     const goal = this.path[0]
     const delta = wrapAngle(Math.atan2(goal.x - position.x, goal.z - position.z) - heading)

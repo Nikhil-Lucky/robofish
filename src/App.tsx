@@ -6,6 +6,8 @@ import { defaultVision, processCameraFrame } from './vision'
 import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
 import NavigationPanel from './NavigationPanel'
+import CollectionPanel from './CollectionPanel'
+import './collection.css'
 import './App.css'
 
 const views: { id: ViewMode; label: string }[] = [
@@ -41,6 +43,7 @@ function App() {
   }, [])
   const clearInputs = useCallback(() => { heldInputs.current.clear(); setDrive([]) }, [])
   const [reset, setReset] = useState(0)
+  const [collectRequest, setCollectRequest] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraReady, setCameraReady] = useState(false)
@@ -63,10 +66,10 @@ function App() {
   }, [vision])
 
   const host = useRef<HTMLDivElement>(null)
-  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true })
+  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0 })
   useEffect(() => {
-    settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled }
-  }, [running, visibility, view, reset, mode, drive, cameraEnabled])
+    settings.current = { running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest }
+  }, [running, visibility, view, reset, mode, drive, cameraEnabled, collectRequest])
 
   useEffect(() => {
     const node = host.current
@@ -166,7 +169,9 @@ function App() {
 
   const status = !running
     ? 'Standby'
-    : telemetry.blocked
+    : telemetry.collection?.active
+      ? 'Collecting waste'
+      : telemetry.blocked
       ? 'Safety stop'
       : mode === 'manual'
         ? 'Manual control'
@@ -200,7 +205,7 @@ function App() {
           {[
             ['Depth', telemetry.depth.toFixed(1), 'm'],
             ['Speed', telemetry.speed.toFixed(1), 'm/s'],
-            ['Waste in scene', String(sceneCounts.waste), 'items'],
+            ['Waste remaining', String(sceneCounts.waste - (telemetry.collection?.collected.length ?? 0)), 'items'],
             ['Clearance', telemetry.clearance === null ? '—' : telemetry.clearance.toFixed(1), 'm'],
           ].map(([label, value, unit]) => (
             <article className="metric" key={label}>
@@ -276,13 +281,14 @@ function App() {
                     <p className="hint">Combine controls: W + A to turn while swimming, W + Q to ascend, W + E to descend.</p>
                   </>
                 ) : (
-                  <p className="hint cruise-hint">{mode === 'auto' ? 'Searches, plans safe paths and approaches debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                  <p className="hint cruise-hint">{mode === 'auto' ? 'Searches, approaches and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
                 )}
               </div>
             </section>
           </div>
 
           <div className="support-grid">
+            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={running && mode === 'manual'} running={running} onCollect={() => { clearInputs(); setCollectRequest(n => n + 1) }} />
             <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} />
 
             <section className="panel camera-panel full-span-mobile">

@@ -21,10 +21,10 @@ export default function NavigationPanel({ data, active, blocked }: { data?: Navi
           </svg>
         </div>
         <div className="nav-legend"><span><i className="nav-robot" /> Robot</span><span><i className="nav-route" /> Route</span><span><i className="nav-obstacle" /> Safety zone</span><span><i className="nav-debris" /> Debris</span></div>
-        <div className="nav-metrics"><div><span>Located</span><strong>{data?.discovered.length ?? 0}</strong></div><div><span>Approached</span><strong>{data?.inspected.length ?? 0}</strong></div><div><span>Distance</span><strong>{(data?.distance ?? 0).toFixed(1)} m</strong></div></div>
+        <div className="nav-metrics"><div><span>Located</span><strong>{data?.discovered.length ?? 0}</strong></div><div><span>Collected</span><strong>{data?.inspected.length ?? 0}</strong></div><div><span>Distance</span><strong>{(data?.distance ?? 0).toFixed(1)} m</strong></div></div>
         <div className="nav-target"><span>Target</span><strong>{data?.target?.label ?? '—'}</strong></div>
         <div className="nav-target"><span>Route plans</span><strong>{data?.plans ?? 0}</strong></div>
-        <p className="hint">A* planner on an expanded search area with simulated range and location sensing.</p>
+        <p className="hint">A* navigation · simulated range and location sensing. Grey markers indicate collected items.</p>
         {blocked && active && <p className="hint">Switch to manual to clear the obstacle, then resume Auto.</p>}
       </div>
     </section>

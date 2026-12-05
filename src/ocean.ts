@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { Navigator, NAV_BOUND } from './navigation'
+import { Navigator, NAV_BOUND, segmentSafe, wrapAngle } from './navigation'
+import { Collector } from './collection'
+import type { CollectionSnapshot } from './collection'
 import { movementAxes } from './movement'
 import type { Drive } from './movement'
 import { generateWorld } from './worldLayout'
@@ -9,8 +11,8 @@ import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from
 import type { NavigationSnapshot } from './navigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = 12
@@ -190,10 +192,11 @@ export function createOcean(
   const litterPositions = world.litter
   const debrisLabels = ['Plastic bottle', 'Can', 'Plastic bag', 'Tire fragment', 'Food container', 'Fishing net']
 
+  const litterMeshes: THREE.Group[] = []
   for (let i = 0; i < litterPositions.length; i++) {
     const [x, z, type] = litterPositions[i]
     const g = new THREE.Group()
-    g.position.set(x, .28, z)
+    g.position.set(x, seabedHeight(x, z) + .28, z)
     g.rotation.y = rand() * Math.PI * 2
     if (type === 0) {
       const b = new THREE.Group(); g.add(b); b.rotation.z = Math.PI / 2
@@ -227,6 +230,7 @@ export function createOcean(
       net.rotation.z = .22
     }
     scene.add(g)
+    litterMeshes.push(g)
   }
 
   const fish = new THREE.Group()
@@ -252,6 +256,45 @@ export function createOcean(
   lamp.position.set(0, 0, 1.8)
   fish.add(lamp)
 
+  // A deployable simulated grabber and a compact storage pod beneath the hull.
+  const bay = mesh(new THREE.BoxGeometry(.76, .34, 1.05), dark, fish, 0, -.66, -.12)
+  mesh(new THREE.BoxGeometry(.66, .055, .86), blue, bay, 0, -.19, 0)
+  const collector = new Collector()
+  const arm = new THREE.Group(); scene.add(arm); arm.visible = false
+  const shaft = mesh(new THREE.CylinderGeometry(.075, .11, 1, 12), shell, arm)
+  const claw = new THREE.Group(); arm.add(claw)
+  mesh(new THREE.BoxGeometry(.25,.18,.24), dark, claw)
+  const jaws = [-1,1].map(sign => mesh(new THREE.BoxGeometry(.085,.38,.12), blue, claw, sign*.17,-.18,0))
+  const pickupOrigin = new THREE.Vector3()
+  const armBase = new THREE.Vector3(), armTip = new THREE.Vector3(), armDirection = new THREE.Vector3()
+  const armUp = new THREE.Vector3(0,1,0)
+  function resetCollection() {
+    collector.reset(); arm.visible = false
+    litterMeshes.forEach((g,i) => { const [x,z] = litterPositions[i]; g.position.set(x,seabedHeight(x,z)+.28,z);g.scale.setScalar(1);g.visible=true })
+  }
+  function animateCollection(dt: number) {
+    const item = collector.active
+    if (!item) return
+    const g = litterMeshes[item.id]
+    const finished = collector.advance(dt)
+    const progress = finished ? 1 : collector.progress
+    const ease = (v: number) => v*v*(3-2*v)
+    fish.updateMatrixWorld(true)
+    armBase.copy(fish.localToWorld(new THREE.Vector3(0,-.68,.7)))
+    const storage = fish.localToWorld(new THREE.Vector3(0,-.68,-.12))
+    if (progress < .45) armTip.copy(armBase).lerp(pickupOrigin,ease(progress/.45))
+    else armTip.copy(pickupOrigin).lerp(storage,ease((progress-.45)/.55))
+    armDirection.copy(armTip).sub(armBase)
+    shaft.position.copy(armBase).lerp(armTip,.5)
+    shaft.scale.y = Math.max(.01,armDirection.length())
+    if (armDirection.lengthSq() > .00001) shaft.quaternion.setFromUnitVectors(armUp,armDirection.normalize())
+    claw.position.copy(armTip)
+    jaws.forEach((jaw,i)=>{jaw.position.x=(i===0?-1:1)*(progress<.45?.22:.10)})
+    if(progress>=.45){g.position.copy(armTip);g.scale.setScalar(Math.max(.05,1-(progress-.45)/.55))}
+    arm.visible = !finished
+    if (finished) {g.visible=false;navigator.recordCollection(finished);reportClock=1}
+  }
+
   const updateMarine = createMarineLife(scene, rocks, rand)
 
   const particles = new Float32Array(900 * 3)
@@ -268,7 +311,23 @@ export function createOcean(
   const hullRadius = 2.5
   const obstacles = rocks.map(([x, z, r]) => ({ center: new THREE.Vector3(x, r * .48, z), radius: r * 1.45 }))
   const navBarriers = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: Math.sqrt(Math.max(0, (o.radius + hullRadius) ** 2 - (CRUISE_Y - o.center.y) ** 2)) + .12 }))
-  const navigator = new Navigator(navBarriers, obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: o.radius })), litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] })))
+  const sensorRocks = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: o.radius }))
+  const debris = litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] }))
+  const navigator = new Navigator(navBarriers, sensorRocks, debris)
+  function startPickup(item: (typeof debris)[number]) {
+    if (collector.has(item.id) || collector.active) return false
+    const g = litterMeshes[item.id]
+    if (Math.hypot(item.x-fish.position.x,item.z-fish.position.z)>3.25 || fish.position.distanceTo(g.position)>4.8 || !segmentSafe(fish.position,item,sensorRocks)) return false
+    if (!collector.begin(item)) return false
+    pickupOrigin.copy(g.position); reportClock=1; return true
+  }
+  function manualPickup() {
+    const item = debris.filter(d=>!collector.has(d.id) && Math.abs(wrapAngle(Math.atan2(d.x-fish.position.x,d.z-fish.position.z)-fish.rotation.y))<Math.PI*.48)
+      .sort((a,b)=>Math.hypot(a.x-fish.position.x,a.z-fish.position.z)-Math.hypot(b.x-fish.position.x,b.z-fish.position.z))
+      .find(d=>startPickup(d))
+    if(!item) collector.notify('Move closer and face the waste')
+    reportClock=1
+  }
 
   const proposed = new THREE.Vector3()
   const previousPosition = new THREE.Vector3()
@@ -299,6 +358,7 @@ export function createOcean(
   let stops = 0
   let blocked = false
   let reportClock = 1
+  let lastCollectRequest = 0
   let lastMode: OceanSettings['mode'] | undefined
   const target = new THREE.Vector3()
   const ahead = new THREE.Vector3()
@@ -355,6 +415,8 @@ export function createOcean(
       view = undefined
       reportClock = 1
       navigator.reset()
+      resetCollection()
+      lastCollectRequest = s.collectRequest
       lastMode = undefined
     }
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
@@ -364,7 +426,13 @@ export function createOcean(
     let nextBlocked = false
     let turning = false
 
-    if (s.running && s.mode === 'auto') {
+    if (s.collectRequest !== lastCollectRequest) {
+      lastCollectRequest = s.collectRequest
+      if(s.running && s.mode==='manual' && !collector.active) manualPickup()
+    }
+    if (collector.active) {
+      if(s.running) animateCollection(dt)
+    } else if (s.running && s.mode === 'auto') {
       proposed.copy(fish.position)
       if (Math.abs(fish.position.y - CRUISE_Y) > .001) {
         proposed.y += Math.sign(CRUISE_Y - fish.position.y) * Math.min(Math.abs(CRUISE_Y - fish.position.y), dt * 1.3)
@@ -372,6 +440,7 @@ export function createOcean(
         const action = navigator.update(fish.position, fish.rotation.y, dt, s.visibility)
         turning = Math.abs(action.heading - fish.rotation.y) > .00001
         fish.rotation.y = action.heading
+        if (action.pickup && !startPickup(action.pickup)) {navigator.blocked();collector.notify("Pickup out of reach")}
         proposed.x += Math.sin(fish.rotation.y) * action.speed * dt
         proposed.z += Math.cos(fish.rotation.y) * action.speed * dt
       }
@@ -423,6 +492,7 @@ export function createOcean(
         blocked,
         stops,
         navigation: navigator.snapshot(fish.position, fish.rotation.y),
+        collection: collector.snapshot(),
       })
     }
 
