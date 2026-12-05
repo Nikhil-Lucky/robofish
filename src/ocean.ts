@@ -16,7 +16,7 @@ import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNaviga
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[] }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number }
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
@@ -349,6 +349,8 @@ export function createOcean(
   const resize = () => {
     const w = Math.max(1, host.clientWidth)
     const h = Math.max(1, host.clientHeight)
+    const ratio = Math.min(window.devicePixelRatio || 1, window.innerWidth < 760 ? 1.25 : 1.7, Math.sqrt(2_100_000 / (w * h)))
+    renderer.setPixelRatio(ratio)
     renderer.setSize(w, h)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
@@ -368,6 +370,8 @@ export function createOcean(
   let waterSamples: WaterSample[] = []
   let waterClock = 1
   let waterElapsed = 0
+  let missionSeconds = 0
+  let missionDistance = 0
   let lastCollectRequest = 0
   let lastMode: OceanSettings['mode'] | undefined
   const target = new THREE.Vector3()
@@ -481,6 +485,8 @@ export function createOcean(
       waterSamples = []
       waterClock = 1
       waterElapsed = 0
+      missionSeconds = 0
+      missionDistance = 0
       lastCollectRequest = s.collectRequest
       lastMode = undefined
     }
@@ -557,6 +563,11 @@ export function createOcean(
 
     tail.rotation.y = s.running && (speed > 0 || turning) ? Math.sin(elapsed * 8) * .42 : 0
 
+    if (s.running) {
+      missionSeconds += dt
+      missionDistance += previousPosition.distanceTo(fish.position)
+    }
+
     waterElapsed += dt
     waterClock += dt
     if (waterClock >= 1) {
@@ -565,7 +576,7 @@ export function createOcean(
       reportClock = 1
     }
 
-    if (reportClock >= .12) {
+    if (reportClock >= (s.running ? .2 : .5)) {
       reportClock = 0
       report({
         depth: NAV_DEPTH - fish.position.y,
@@ -576,6 +587,8 @@ export function createOcean(
         navigation: navigator.snapshot(fish.position, fish.rotation.y),
         collection: collector.snapshot(),
         waterSamples,
+        missionSeconds,
+        missionDistance,
       })
     }
 

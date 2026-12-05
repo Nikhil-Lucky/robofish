@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { createOcean, sceneCounts } from './ocean'
 import type { OceanSettings, OnboardView, Telemetry, ViewMode } from './ocean'
 import type { Drive } from './movement'
@@ -13,6 +13,11 @@ import './App.css'
 import './mission-layout.css'
 import type { VisionFrame, VisionEvidence } from './visionNavigation'
 import './vision-navigation.css'
+import MissionReportPanel from './MissionReportPanel'
+import './final-layout.css'
+
+const StableWaterQualityPanel = memo(WaterQualityPanel)
+const StableDetectionPanel = memo(DetectionPanel)
 
 const views: { id: ViewMode; label: string }[] = [
   { id: 'orbit', label: 'Orbit' },
@@ -234,7 +239,7 @@ function App() {
       <main>
         <section className="intro">
           <h1>Mission Control</h1>
-          <p>Autonomous underwater waste detection, navigation and collection demo</p>
+          <p>Autonomous underwater waste detection and collection</p>
         </section>
 
         <section className="metrics" aria-label="Simulation telemetry">
@@ -287,6 +292,7 @@ function App() {
               </div>
             </section>
 
+            <div className="hero-side">
             <section className="panel camera-panel full-span-mobile">
               <div className="panel-head">
                 <h2>Onboard camera</h2>
@@ -316,10 +322,12 @@ function App() {
                 <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
             </section>
-
+            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
+            </div>
           </div>
 
-          <div className="support-grid">
+          <div className="support-grid final-support">
+            <div className="support-column">
             <section className="panel control movement-panel">
               <div className="panel-head"><h2>Movement</h2></div>
               <div className="control-body">
@@ -361,13 +369,37 @@ function App() {
                 )}
               </div>
             </section>
-            <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
+            <section className="panel control">
+              <div className="panel-head"><h2>Environment</h2></div>
+              <div className="control-body">
+                <label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label>
+                <input id="clarity" type="range" min="10" max="100" value={visibility} onChange={(e) => setVisibility(Number(e.target.value))} />
+                <div className="scale"><span>Murky</span><span>Clear</span></div>
+                <div className="legend"><span><i className="fish-dot" /> Robotic fish</span><span><i className="waste-dot" /> Debris</span><span><i className="rock-dot" /> Obstacles</span></div>
+              </div>
+            </section>
+
+            <section className="panel control">
+              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
+              <div className="control-body safety">
+                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
+                <span>Safety stops <strong>{telemetry.stops}</strong></span>
+                <p className="hint">Simulated proximity and collision checks.</p>
+              </div>
+            </section>
+            <MissionReportPanel data={{
+              total: sceneCounts.waste, running, mode, visionNavigation, visibility, status,
+              missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
+              depth: telemetry.depth, stops: telemetry.stops, navigation: telemetry.navigation,
+              collection: telemetry.collection, waterSamples: telemetry.waterSamples,
+            }} />
+            </div>
+            <div className="support-column">
             <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
-
-            <WaterQualityPanel samples={telemetry.waterSamples} />
-
-            <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
-
+            <StableWaterQualityPanel samples={telemetry.waterSamples} />
+            </div>
+            <div className="support-column">
+            <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
             <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
               <div className="control-body">
@@ -389,28 +421,11 @@ function App() {
               </div>
             </section>
 
-            <section className="panel control">
-              <div className="panel-head"><h2>Environment</h2></div>
-              <div className="control-body">
-                <label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label>
-                <input id="clarity" type="range" min="10" max="100" value={visibility} onChange={(e) => setVisibility(Number(e.target.value))} />
-                <div className="scale"><span>Murky</span><span>Clear</span></div>
-                <div className="legend"><span><i className="fish-dot" /> Robotic fish</span><span><i className="waste-dot" /> Debris</span><span><i className="rock-dot" /> Obstacles</span></div>
-              </div>
-            </section>
-
-            <section className="panel control">
-              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
-              <div className="control-body safety">
-                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
-                <span>Safety stops <strong>{telemetry.stops}</strong></span>
-                <p className="hint">Simulated proximity and collision checks.</p>
-              </div>
-            </section>
+            </div>
           </div>
         </div>
 
-        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · Sensor-guided navigation</span></footer>
+        <footer><span>RoboFish · DSATM</span><span>Simulated hardware · AI-assisted navigation</span></footer>
       </main>
     </div>
   )
