@@ -9,10 +9,12 @@ import { generateWorld } from './worldLayout'
 import { createMarineLife } from './marine'
 import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from './reef'
 import type { NavigationSnapshot } from './navigation'
+import { appendWaterSample, sampleWater } from './waterQuality'
+import type { WaterSample } from './waterQuality'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[] }
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; cameraEnabled: boolean; collectRequest: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
@@ -360,6 +362,9 @@ export function createOcean(
   let stops = 0
   let blocked = false
   let reportClock = 1
+  let waterSamples: WaterSample[] = []
+  let waterClock = 1
+  let waterElapsed = 0
   let lastCollectRequest = 0
   let lastMode: OceanSettings['mode'] | undefined
   const target = new THREE.Vector3()
@@ -438,6 +443,9 @@ export function createOcean(
       reportClock = 1
       navigator.reset()
       resetCollection()
+      waterSamples = []
+      waterClock = 1
+      waterElapsed = 0
       lastCollectRequest = s.collectRequest
       lastMode = undefined
     }
@@ -505,6 +513,14 @@ export function createOcean(
 
     tail.rotation.y = s.running && (speed > 0 || turning) ? Math.sin(elapsed * 8) * .42 : 0
 
+    waterElapsed += dt
+    waterClock += dt
+    if (waterClock >= 1) {
+      waterClock = 0
+      waterSamples = appendWaterSample(waterSamples, sampleWater({ x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: waterElapsed }))
+      reportClock = 1
+    }
+
     if (reportClock >= .12) {
       reportClock = 0
       report({
@@ -515,6 +531,7 @@ export function createOcean(
         stops,
         navigation: navigator.snapshot(fish.position, fish.rotation.y),
         collection: collector.snapshot(),
+        waterSamples,
       })
     }
 

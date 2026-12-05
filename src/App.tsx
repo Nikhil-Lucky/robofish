@@ -7,6 +7,7 @@ import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
 import NavigationPanel from './NavigationPanel'
 import CollectionPanel from './CollectionPanel'
+import WaterQualityPanel from './WaterQualityPanel'
 import './collection.css'
 import './App.css'
 import './mission-layout.css'
@@ -339,6 +340,8 @@ function App() {
             </section>
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
             <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} />
+
+            <WaterQualityPanel samples={telemetry.waterSamples} />
 
             <DetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} key={reset} />
 
