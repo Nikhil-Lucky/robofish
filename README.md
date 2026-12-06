@@ -1,60 +1,71 @@
-# RoboFish
+# RoboFish - V1.0
 
 **An Intelligent Underwater Waste Detection and Cleaning System using Computer Vision**
 
-[![Live prototype](https://img.shields.io/badge/Live%20prototype-Vercel-0d9488)](https://robofish.vercel.app/) ![PBL](https://img.shields.io/badge/PBL-Computer%20Vision-64748b) ![Type](https://img.shields.io/badge/Type-3D%20simulation-2563eb)
+[![Live prototype](https://img.shields.io/badge/Live%20prototype-Vercel-0d9488)](https://robofish.vercel.app/) ![PBL](https://img.shields.io/badge/PBL-Computer%20Vision-64748b) ![Release](https://img.shields.io/badge/Prototype-V1.0-2563eb)
 
-[Open the live prototype](https://robofish.vercel.app/)
+[Live demonstration](https://robofish.vercel.app/) | [Source code](https://github.com/Nikhil-Lucky/robofish) | [Architecture](docs/ARCHITECTURE.md) | [Demo guide](docs/DEMO_CHECKLIST.md)
 
 ## Overview
 
-RoboFish is a fifth-semester Project-Based Learning (PBL) project that explores detection, classification, localisation and collection of submerged solid waste. Poor underwater visibility, colour distortion, suspended particles and obstacles make conventional visual inspection challenging. This browser-based prototype combines a virtual robotic fish with computer vision, autonomous navigation and a simulated collection mechanism.
+RoboFish is a browser-based 3D simulation of an autonomous underwater waste-cleaning robot. It combines real image processing and optional YOLOX object inference with simulated underwater sensors, route planning, waste collection, docking and mission analytics. The purpose is to demonstrate how a computer vision system can assist a robotic cleaning workflow, not to claim a deployed physical robot.
 
-## Implemented modules
+Developed for fifth-semester Computer Vision PBL (BCA506), DSATM, December 2026.
 
-| Module | Implementation |
+## Features
+
+| Module | Implemented capability |
 | --- | --- |
-| Underwater environment | Three.js scene with a 180 × 180 m bounded exploration area, procedural reef, marine life, 36 rocks and 48 waste objects across six categories |
-| Robotic movement | Manual, Auto and Cruise modes; simultaneous keyboard and touch controls |
-| Collision protection | Simulated rock-distance checks and obstacle-aware movement |
-| Virtual camera | Forward-facing camera and automatic collection view; raw, enhanced and comparison modes |
-| Image processing | Browser pixel processing: colour correction, edge-aware noise reduction and contrast enhancement |
-| Object detection | YOLOX Nano ONNX inference in a browser worker; bounding boxes and confidence scores |
-| Autonomous navigation | Safe ascent, crossing and descent with horizontal A* fallback, simulated range sensing and optional YOLO-assisted target prioritisation |
-| Waste collection | Simulated grabber animation, individual pickup tracking and onboard item-count storage |
-| Water quality | Simulated pH, turbidity, temperature and dissolved oxygen readings with trend charts |
-| Mission reporting | CSV and JSON export of full active-session sensor history, movement, collection events and totals |
+| Environment | Ocean, River and Lake presets; 180 × 180 m exploration area; 36 rocks, 48 waste items across six categories and a nominal 12 m water depth |
+| Rendering | Procedural reef, rock materials, animated caustics, kelp, marine life and adjustable visibility; fish swim even in standby |
+| Controls | Manual, Auto and Cruise; keyboard, mobile joystick, depth controls; Orbit, Follow and Top views |
+| Computer vision | 640 × 360 virtual onboard feed; raw/enhanced comparison, colour correction, noise reduction, contrast enhancement, sharpening and simulated blur |
+| Object detection | Pretrained YOLOX Nano (COCO), ONNX Runtime Web worker, actual inference on rendered frames or uploaded images |
+| Navigation | Simulated range sensing, known-waste prioritisation, safe vertical crossing and horizontal A* fallback; optional matched YOLO bottle priority |
+| Marine safety | Simulated proximity checks, movement holds and cancellation of unsafe pickups |
+| Collection | Animated grabber, collection camera, 12-item storage, individual pickup history |
+| Docking | Automatic return at 30% battery or full storage; unloading, charging, automatic resumption and final return; animated transfer pipe |
+| Water currents | Adjustable flow, bounded debris drift, propulsion resistance and navigation compensation |
+| Monitoring | Simulated pH, turbidity, temperature and dissolved oxygen; discovered-waste heatmap |
+| Mission data | CSV/JSON export, 2D route replay, pickup markers, battery and cleaning statistics |
 
-## System architecture
+## Workflow
 
 ```mermaid
 flowchart TD
-    A[3D underwater simulation] --> B[Virtual onboard camera]
-    B --> C[Pixel processing]
-    C --> D[YOLOX Nano inference]
-    D --> E[Validated bottle match]
-    E --> G[Target selection]
-    F[Simulated range and position sensing] --> G
-    G --> H[A-star planning and collision checks]
-    H --> I[Simulated grabber and storage]
-    I --> A
-    I --> J[Dashboard and mission log]
-    K[Simulated water-quality sensors] --> J
-    H --> J
-    J --> L[CSV and JSON export]
+    A[Virtual onboard camera] --> B[Image enhancement]
+    B --> C[YOLOX Nano inference]
+    C --> D[Validated live bottle matches]
+    S[Simulated range sensing] --> E[Target selection]
+    D --> E
+    E --> F[3D clearance and A-star fallback]
+    F --> G[Marine safety checks]
+    G --> H[Waste pickup and storage]
+    H --> I{Storage full or low battery?}
+    I -->|No| E
+    I -->|Yes| J[Return to dock]
+    J --> K[Unload and recharge]
+    K --> E
+    H --> L[Mission log]
+    J --> L
+    M[Simulated water quality] --> L
+    L --> N[Dashboard, replay and CSV/JSON]
 ```
 
-The detector processes actual rendered camera pixels. YOLO-assisted navigation matches suitable live bottle detections to simulated scene positions; simulated sensor-based targeting remains available when no valid AI match exists. Neither the robot nor its sensors are physical hardware.
+A completed mission returns to the dock for final servicing rather than starting another mission. A manual docking request holds the robot until the operator resumes. See [architecture](docs/ARCHITECTURE.md) and [vision navigation](docs/VISION_NAVIGATION.md) for details.
 
-## Demonstration
+## Quick start
 
-1. Open the live prototype and select **Manual**, then **Start**.
-2. Use W/A/S/D/Q/E or the touch buttons to move, turn and change depth. Hold multiple keys together to combine movements.
-3. Swim near debris and press **C** or **Collect**. The robot pauses for pickup, switches its onboard camera to the collection view and updates the storage counter once the item is stored.
-4. Select **Auto** and **Sensor guided** to demonstrate automatic searching, path planning and collection.
-5. Start AI detection. Test a real bottle photograph through the upload option or return to the live camera and select **YOLO assisted**. Check the target-source label; simulated-sensor fallback is not an AI detection.
-6. Adjust visibility and image enhancement; compare raw and processed frames.
-7. Observe the virtual water-quality charts, then use **Export data** to save the CSV or JSON mission record before resetting or refreshing.
+```bash
+git clone https://github.com/Nikhil-Lucky/robofish.git
+cd robofish
+npm ci
+npm run dev
+```
+
+Use a Node.js version compatible with the repository's installed Vite version. Open the address printed by Vite (normally `http://localhost:5173`). For mobile testing on the same network, use the network address printed by Vite and allow the development server through the local firewall if necessary.
+
+For AI inference, the baseline model must be available at `public/models/yolox_nano.onnx`. See [model setup](docs/YOLO.md). The app does not require a paid AI API. WASM runtime assets are fetched from a CDN; network access may be needed when starting detection.
 
 ## Controls
 
@@ -65,72 +76,56 @@ The detector processes actual rendered camera pixels. YOLO-assisted navigation m
 | Q / E | Ascend / descend |
 | C | Collect reachable waste in Manual mode |
 
-Orbit, Follow and Top views control the main simulation camera independently of the onboard camera.
+On mobile, start Manual mode and use the onscreen joystick, depth buttons and Collect button. Auto uses the selected navigation source. Changing environments resets the mission (confirmation when a mission is active or has recorded activity); export first.
+
+## Demonstration
+
+1. Select Ocean and show the ambient fish, reef and dock while in Standby.
+2. Start Manual mode and demonstrate movement, the onboard camera and image enhancement.
+3. Start COCO detection and test a clear bottle image. Switch back to live camera for optional YOLO-assisted navigation.
+4. Select Auto and Sensor guided; show navigation, waste collection and the changing heatmap.
+5. Show Return to dock, unloading through the transfer pipe, charging and Resume mission. Automatic returns also occur on low battery or full storage.
+6. Show the water-quality readings, mission replay and export. Switch to River or Lake only after saving the current mission.
 
 ## Technology stack
 
-- React, TypeScript and Vite: interface and application build
-- Three.js: 3D rendering and virtual cameras
-- TypeScript pixel-processing algorithms: frame enhancement (not OpenCV)
-- YOLOX Nano and ONNX Runtime Web: object detection
-- A*: grid-based route planning and obstacle clearance
-- GitHub and Vercel: source control and deployment
+React, TypeScript, Vite, Three.js, CSS, ONNX Runtime Web, YOLOX Nano, GitHub and Vercel. Image enhancement is implemented in TypeScript on rendered pixel data, not OpenCV. Navigation uses simulated spatial data, safe vertical routes and A* grid planning.
 
-## Getting started
-
-Use a Node.js version supported by the project's Vite dependency.
-
-```bash
-git clone https://github.com/Nikhil-Lucky/robofish.git
-cd robofish
-npm ci
-npm run dev
-```
-
-The configured development server supports local network access. The terminal displays its local and network addresses.
-
-The AI model is expected at `public/models/yolox_nano.onnx`. See [model details](docs/YOLO.md) if it is missing or cannot load. Browser inference also requires the runtime assets to be reachable.
-
-### Verification
+## Verification
 
 ```bash
 npm run lint
 npm run build
-node scripts/verify-prototype.cjs
+node scripts/verify-all.cjs
 ```
 
-The standalone regression suite checks world generation, combined controls, image processing, detection matching, navigation, collection, synthetic sensor readings and report generation. Follow the [browser demonstration checklist](docs/DEMO_CHECKLIST.md) for end-to-end verification. Passing algorithm tests does not establish underwater model accuracy or physical robot feasibility.
-
-## Mission data
-
-The top-level export provides summary information, category totals, individual collected items with their target source and time, and sensor/telemetry samples recorded about once per active simulation second. CSV uses a `record_type` column to distinguish the different records. JSON preserves structured mission data. The live water chart retains the latest 120 readings independently of the full mission log. Export before a reset or page refresh; the history is not persisted to a database.
+The consolidated runner contains 18 standalone suites covering navigation, docking, currents, marine safety, environment missions, rendering-budget logic, replay and other modules. [Testing and release notes](docs/RELEASE_V1.md) explain the distinction between logic tests, real inference and browser/device validation. Run the [browser checklist](docs/DEMO_CHECKLIST.md) on the demonstration device.
 
 ## Limitations and future scope
 
-- The environment, hardware, sensors and collection mechanism are simulated. Storage is measured by item count, not physical volume.
-- The world is large but finite. The path planner uses simulated positions and obstacle geometry.
-- YOLOX Nano uses general COCO classes, not a trained underwater waste dataset. Navigation matching is limited to bottles, and reliable detection of all six waste categories has not been demonstrated.
-- No fabricated AI confidence values are used. Uploaded images are for inference testing only and cannot guide the robot.
-- Water-quality data is synthetic and is not calibrated or evidence of water safety. Solid debris collection does not directly change the simulated water chemistry.
-- Physical prototyping, underwater-specific model training and real sensor calibration are future work. Controlled chemical treatment is not implemented.
+- All robot hardware, battery, underwater chemistry, waste handling and proximity measurements are simulated. No physical water treatment or purification is implemented.
+- The pretrained COCO model is not an underwater-specific waste model. Only valid matched live bottle detections can prioritise navigation; other waste collection may be sensor guided. No measured underwater mAP, precision or recall is claimed.
+- An optional underwater model training pipeline exists in `training/`, but training is not required for this demonstration and no trained custom model is included in this release. The Underwater selector requires compatible weights and is evaluation-only.
+- The heatmap represents discovered solid debris, not chemical pollution or proof that unexplored areas are clean.
+- Mission history is session-local. Export before reload, reset or environment change. Replay is a reconstruction of sampled positions, not a video recording.
+- Rendering performance depends on the browser and device. Physical implementation, calibrated sensors and underwater-specific AI evaluation remain future work.
 
 ## Project team
 
-Dayananda Sagar Academy of Technology & Management (DSATM)
+**Dayananda Sagar Academy of Technology and Management (DSATM)**
+Department of CSE (Artificial Intelligence) - Computer Vision (BCA506)
+5th Semester PBL - December 2026
+Faculty guide: Dr Sahana Sharma M
 
-Department of Computer Science and Engineering (Artificial Intelligence)
+| Team member | USN |
+| --- | --- |
+| Nikhil K | 1DT24CA035 |
+| Suhas PR | 1DT24CA048 |
+| Sunay Venkatesh Naik | 1DT24CA049 |
+| Syed Masood Ahmed | 1DT24CA050 |
 
-Project-Based Learning - Computer Vision (BCA506), 5th Semester
+## Original concept animation
 
-**Faculty guide:** Dr Sahana Sharma M
-
-- Nikhil K
-- Suhas PR
-- Sunay Venkatesh Naik
-- Syed Masood Ahmed
-
-## Concept animation
-
-The original concept animation illustrates the planned search, detection, avoidance and collection workflow. It is not a screen recording of the current prototype or evidence of actual YOLO inference. Use the live link above to try the implemented simulation.
+The animation below illustrates the original concept; it is not a screen recording of the final simulation or evidence of real AI accuracy.
 
 ![RoboFish concept animation](docs/robofish-concept-demo.gif)

@@ -1,46 +1,49 @@
-# RoboFish - final browser verification
+# RoboFish - Live demonstration and final browser checklist
 
-Record actual results on the deployed site and on the local build. Check each item only after observing the expected behaviour. The standalone regression suite is not a substitute for these checks.
+Use the COCO model for the demonstration. Underwater-specific model training is optional and not part of the current release. Keep the local build available in case the deployed page or model assets are unavailable.
 
-## Desktop and mobile
+## Before the presentation
 
-- [ ] Live Vercel page loads, no uncaught errors in browser console.
-- [ ] Main simulation, onboard camera and lower panels fit desktop width without horizontal overflow.
-- [ ] Mobile layout is readable and touch controls work without horizontal overflow.
-- [ ] Orbit, Follow and Top camera modes work; main camera and onboard camera are independent.
-- [ ] Reset restores initial waste and robot position.
+- [ ] Record date, device/browser and Git commit. Run lint, production build and `node scripts/verify-all.cjs` (18 suites).
+- [ ] Open local and deployed websites. Check console for errors, main canvas and onboard feed.
+- [ ] Check desktop and mobile layout, environment buttons, battery header, direct docking controls, footer and GitHub link.
+- [ ] Verify model and WASM assets load with COCO selected; prepare a clear bottle image for testing.
+- [ ] Check Ocean, River and Lake switching, reset behaviour, and sharp graphics/frame smoothness. Switching a recorded mission should ask for confirmation; export first.
 
-## Movement and collection
+## Suggested presentation (approximately 4-6 minutes)
 
-- [ ] Manual W+A and W+D turn while moving; W+Q and W+E change depth while moving; releasing one key preserves the other held commands.
-- [ ] Simultaneous touch controls work; losing focus stops held movement.
-- [ ] A rock blocks unsafe movement and updates safety stops.
-- [ ] Auto mode ascends, crosses above a rock when clearance permits, and descends before pickup. Tall or unsafe crossings use the horizontal A* fallback. Check the depth and navigation status.
-- [ ] Press C/Collect near reachable waste: arm deploys, collection camera activates, item is removed only when stored, count increments exactly once.
-- [ ] Collection out of reach does not increment storage.
-- [ ] Auto / Sensor guided: observe at least three complete pickups; run a full mission to verify all 48 items can be collected in the browser.
-- [ ] Auto / YOLO assisted with AI disabled: collection continues with simulated-sensor source displayed.
-- [ ] Pause and resume during pickup; verify no duplicate or lost items.
+| Stage | Action | Explain |
+| --- | --- | --- |
+| Introduction | Open Ocean in Standby | A virtual robotic fish for solid debris collection; ambient fish move independently |
+| Manual control | Start, move and turn, change depth | Keyboard or joystick; simulated collision protection |
+| Vision | Raw/Enhanced/Compare, visibility and blur | Actual image processing; edge clarity is not accuracy |
+| AI | Start COCO detection; test a bottle photo | Actual inference if loaded; pretrained general-purpose detector, not custom underwater training |
+| Auto | Select Sensor guided and Auto; observe a pickup | Known waste selection, safe routes, arm, storage and marine protection |
+| Dock | Use Return to dock after collecting | Attachment, unloading, pipe transfer, charging and resume; simulated hardware |
+| Results | Show heatmap, sensors, replay and export | Discovered debris only; synthetic water readings; recorded mission data |
 
-## Camera and AI
+A full 48-item mission may take longer than the presentation. Prepare a completed mission or exported report beforehand; never present a fabricated result as a live run. If showing live YOLO-assisted mode, explain fallback and inspect the target source.
 
-- [ ] Raw, Enhanced and Compare show the live scene; enhancement options change actual rendered pixels.
-- [ ] Pause/resume feed and save raw/enhanced images.
-- [ ] Start detection; verify successful model and WASM loading. Upload a clear bottle photo and inspect the actual output.
-- [ ] Switch back to live camera; test whether a visible simulated bottle yields a valid YOLO match. Mark as unverified if not observed; do not count simulated-sensor pickup as AI-guided success.
-- [ ] Uploaded image detections do not control the robot.
-- [ ] During pickup, onboard camera shows the arm and returns to forward view afterward.
+## Functional verification
 
-## Water quality and data
+- [ ] Orbit, Follow, Top and onboard camera operate independently.
+- [ ] W+A/W+D and W+Q/W+E combine inputs; key release and loss of focus clear the correct controls. Verify mobile joystick and multi-touch depth.
+- [ ] Unsafe rock movement is stopped; Auto crosses or detours as clearance permits.
+- [ ] Manual C/Collect picks up reachable waste; no unreachable or duplicate pickups. Collection camera changes and returns.
+- [ ] Pause and resume mid-pickup without lost or duplicate waste. Marine safety holds and interrupted pickup recovery work when an encounter occurs.
+- [ ] Auto completes a full mission; check collected + remaining = 48 and collected = onboard + unloaded.
+- [ ] Full storage triggers automatic return; verify unloaded count, charge to 100% and automatic resumption. Manual return waits for Resume mission. Final mission return stays docked.
+- [ ] Current settings change flow and debris movement; robot stays stationary when docked. Check all presets.
+- [ ] Raw and enhanced feeds, simulated blur, saved images and camera pause/resume work.
+- [ ] COCO starts and returns actual inference results on a suitable image. Uploaded images cannot control navigation. Record live bottle matches separately from sensor fallback.
+- [ ] Heatmap distinguishes discovered, remaining and unknown zones; virtual water quality trends and data export work.
+- [ ] CSV and JSON contain session data and individual pickups, including more than 120 mission samples when applicable. Replay timeline, playback speeds and recorded statistics work.
+- [ ] Reset and environment switch clear prior mission state; data is exported before reset or reload.
 
-- [ ] Simulated pH, turbidity, temperature and dissolved oxygen appear; visibility changes turbidity.
-- [ ] Run a mission for more than two minutes, collect several items, then export CSV and JSON.
-- [ ] CSV contains summary, sensor_sample, category_total and collected_item records; JSON contains missionSamples and collectedItems.
-- [ ] Verify collected + remaining = 48; sum of category totals = collected; each collected ID occurs once; exported readings cover the active mission beyond the 120-sample chart limit.
-- [ ] Export before reset; verify reset clears previous session data.
+## Record actual results
 
-## PBL demonstration order
+| Date / device | Commit | Test | Pass / fail / unverified | Observation |
+| --- | --- | --- | --- | --- |
+| | | | | |
 
-Show the main environment, manual movement, live camera and enhancement, AI inference on a test image, automatic sensor-guided collection, simulated water sensors, then full mission export. Explain YOLO-assisted mode as an optional hybrid with sensor fallback and disclose any live AI matching limitations.
-
-Record device/browser, date, commit, pass/fail and any observed issue separately. Do not claim full browser verification until completed.
+Do not mark checks passed based only on algorithm test output. Physical performance, real water chemistry and underwater detection accuracy remain outside this prototype's validated scope.
