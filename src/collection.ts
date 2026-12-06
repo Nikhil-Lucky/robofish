@@ -53,6 +53,12 @@ export class Collector {
     this.message = 'Stored onboard'
     return item
   }
+  cancel(message = 'Collection interrupted') {
+    if (!this.activeItem) return null
+    const item = this.activeItem
+    this.activeItem = null; this.elapsed = 0; this.message = message
+    return item
+  }
   get progress() { return this.activeItem ? this.elapsed / this.duration : 0 }
   snapshot(): CollectionSnapshot {
     return { onboard: this.onboard, unloaded: this.unloaded, capacity: this.capacity, collected: [...this.items.values()], active: this.activeItem, progress: this.progress, message: this.message }

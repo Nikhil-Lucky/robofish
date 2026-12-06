@@ -14,6 +14,8 @@ import type { JoystickInput } from './movement'
 import type { Drive } from './movement'
 import { generateWorld } from './worldLayout'
 import { createMarineLife } from './marine'
+import { marineMovementSafe, marinePickupSafe, marineSnapshot } from './marineSafety'
+import type { MarineSnapshot } from './marineSafety'
 import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from './reef'
 import type { NavigationSnapshot } from './navigation'
 import { appendWaterSample, sampleWater } from './waterQuality'
@@ -25,7 +27,7 @@ import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNaviga
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot; power?: PowerSnapshot; current?: WaterCurrent }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot; power?: PowerSnapshot; current?: WaterCurrent; marine?: MarineSnapshot }
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number; currentStrength?: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
@@ -317,7 +319,14 @@ export function createOcean(
     if (finished) {g.visible=false;navigator.recordCollection(finished);reportClock=1;return finished}
   }
 
-  const updateMarine = createMarineLife(scene, rocks, rand)
+  const marineLife = createMarineLife(scene, rocks, rand)
+  let marineHolds = 0, marineHoldUntil = -1
+  let marinePickupBlocked = false
+  let marineTarget: THREE.Vector3 | undefined
+  function markMarineHold() {
+    if (currentSeconds >= marineHoldUntil) { marineHolds++; reportClock = 1 }
+    marineHoldUntil = currentSeconds + .55
+  }
 
   const particles = new Float32Array(900 * 3)
   for (let i = 0; i < 900; i++) {
@@ -358,6 +367,9 @@ export function createOcean(
     if (!power.operating || pendingReturn || collector.has(item.id) || collector.active || collector.full) return false
     const g = litterMeshes[item.id]
     if (Math.hypot(item.x-fish.position.x,item.z-fish.position.z)>3.25 || fish.position.distanceTo(g.position)>4.8 || !segmentSafe(fish.position,item,sensorRocks)) return false
+    if (!marinePickupSafe(fish.position,g.position,marineLife.positions())) {
+      marinePickupBlocked = true; marineTarget = g.position.clone(); markMarineHold(); collector.notify('Waiting for marine life to clear'); return false
+    }
     if (!collector.begin(item)) return false
     pickupSource = read().mode === 'auto' ? (navigator.snapshot(fish.position, fish.rotation.y).targetSource === 'YOLO' ? 'YOLO' : 'Simulated sensor') : 'Manual'
     pickupOrigin.copy(g.position); reportClock=1; return true
@@ -367,7 +379,7 @@ export function createOcean(
     const item = debris.filter(d=>!collector.has(d.id))
       .sort((a,b)=>fish.position.distanceToSquared(litterMeshes[a.id].position)-fish.position.distanceToSquared(litterMeshes[b.id].position))
       .find(d=>startPickup(d))
-    if(!item) collector.notify('No reachable waste nearby. Swim closer.')
+    if(!item && !marinePickupBlocked) collector.notify('No reachable waste nearby. Swim closer.')
     reportClock=1
   }
 
@@ -528,6 +540,7 @@ export function createOcean(
       lastEvidence = null
       resetCollection()
       currentSeconds=0
+      marineHolds=0; marineHoldUntil=-1; marinePickupBlocked=false; marineTarget=undefined
       debris.forEach((item,i)=>{Object.assign(item,driftOrigins[i]);bottleBounds[i]?.setFromObject(litterMeshes[i])})
       waterSamples = []
       waterClock = 1
@@ -544,6 +557,8 @@ export function createOcean(
     const current=waterCurrent(currentSeconds,s.currentStrength??DEFAULT_CURRENT)
     const travelDt=dt*propulsionFactor(current,fish.rotation.y)
     if (s.running) moveDebris(current,dt)
+    marineLife.update(s.running ? dt : 0,elapsed,fish.position,collector.active ? pickupOrigin : currentSeconds<marineHoldUntil ? marineTarget : undefined)
+    marinePickupBlocked=false
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
 
     navigator.setVisionAssisted(s.visionNavigation)
@@ -600,7 +615,17 @@ export function createOcean(
     } else if (attachment.latch > 0) {
       // Release the cradle before movement resumes.
     } else if (collector.active) {
-      if(s.running && power.operating) stored = animateCollection(dt)
+      if(s.running && power.operating) {
+        if (!marinePickupSafe(fish.position,pickupOrigin,marineLife.positions())) {
+          const cancelled=collector.cancel('Collection stopped for marine life')
+          if(cancelled) {
+            const mesh=litterMeshes[cancelled.id]
+            mesh.position.copy(pickupOrigin);mesh.scale.setScalar(1);mesh.visible=true
+            bottleBounds[cancelled.id]?.setFromObject(mesh);arm.visible=false
+          }
+          marineTarget=pickupOrigin.clone(); markMarineHold()
+        } else stored = animateCollection(dt)
+      }
     } else if (s.running && power.returning) {
       proposed.copy(fish.position)
       const action=power.update(fish.position,fish.rotation.y,travelDt)
@@ -611,7 +636,8 @@ export function createOcean(
       proposed.y+=action.verticalSpeed*travelDt
       const moved=fish.position.distanceTo(proposed)
       if(moved>0) {
-        if(clearance(proposed)>=-1e-7 && proposed.y>=hullRadius-1e-7 && proposed.y<=NAV_DEPTH-hullRadius+1e-7) {
+        if(!marineMovementSafe(fish.position,proposed,marineLife.positions())) markMarineHold()
+        else if(clearance(proposed)>=-1e-7 && proposed.y>=hullRadius-1e-7 && proposed.y<=NAV_DEPTH-hullRadius+1e-7) {
           fish.position.copy(proposed);speed=moved/dt;navigator.addDistance(moved)
         } else {nextBlocked=true;power.blocked()}
       }
@@ -620,7 +646,7 @@ export function createOcean(
       const action = navigator.update(fish.position, fish.rotation.y, travelDt, s.visibility)
       turning = Math.abs(action.heading - fish.rotation.y) > .00001
       fish.rotation.y = action.heading
-      if (action.pickup && !startPickup(action.pickup)) {navigator.blocked();collector.notify("Pickup out of reach")}
+      if (action.pickup && !startPickup(action.pickup) && !marinePickupBlocked) {navigator.blocked();collector.notify("Pickup out of reach")}
       proposed.x += Math.sin(fish.rotation.y) * action.speed * travelDt
       proposed.z += Math.cos(fish.rotation.y) * action.speed * travelDt
       proposed.y += (action.verticalSpeed ?? 0) * travelDt
@@ -628,7 +654,8 @@ export function createOcean(
       if (moved > 0) {
         const oldClearance = clearance(fish.position)
         const nextClearance = clearance(proposed)
-        if (nextClearance >= 0 || nextClearance > oldClearance + 1e-6) {
+        if (!marineMovementSafe(fish.position,proposed,marineLife.positions())) markMarineHold()
+        else if (nextClearance >= 0 || nextClearance > oldClearance + 1e-6) {
           speed = dt > 0 ? moved / dt : 0
           fish.position.copy(proposed)
           navigator.addDistance(moved)
@@ -648,7 +675,8 @@ export function createOcean(
         const nextClearance = clearance(proposed)
         const oldClearance = clearance(fish.position)
         const inside = proposed.y >= hullRadius && proposed.y <= NAV_DEPTH - hullRadius && Math.abs(proposed.x) <= NAV_BOUND && Math.abs(proposed.z) <= NAV_BOUND
-        if (inside && (nextClearance >= 0 || nextClearance > oldClearance + 1e-6)) {
+        if (!marineMovementSafe(fish.position,proposed,marineLife.positions())) markMarineHold()
+        else if (inside && (nextClearance >= 0 || nextClearance > oldClearance + 1e-6)) {
           speed = dt > 0 ? fish.position.distanceTo(proposed) / dt : 0
           fish.position.copy(proposed)
         } else {
@@ -706,6 +734,7 @@ export function createOcean(
         navigation: navigationSnapshot(),
         power: powerNow,
         current,
+        marine: marineSnapshot(fish.position,marineLife.positions(),marineHolds,s.running && currentSeconds<marineHoldUntil),
         collection: collector.snapshot(),
         waterSamples,
         missionSeconds,
@@ -715,7 +744,6 @@ export function createOcean(
     }
 
     for (let i = 0; i < plants.length; i++) { plants[i].rotation.z = Math.sin(currentSeconds * .72 + i * .64) * .07 - current.x*.24; plants[i].rotation.x = Math.cos(currentSeconds * .54 + i * .37) * .045 + current.z*.24 }
-    updateMarine(dt,elapsed,fish.position)
 
     if (s.running && current.speed > 0) {
       for(let i=0;i<particles.length;i+=3){

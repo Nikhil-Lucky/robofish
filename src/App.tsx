@@ -417,7 +417,10 @@ function App() {
               <div className="control-body safety">
                 <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
                 <span>Safety stops <strong>{telemetry.stops}</strong></span>
-                <p className="hint">Simulated proximity and collision checks.</p>
+                <span>Marine life nearby <strong>{telemetry.marine?.nearby ?? 0}</strong></span>
+                <span>Nearest marine life <strong>{telemetry.marine?.nearest == null ? '-' : `${telemetry.marine.nearest.toFixed(1)} m`}</strong></span>
+                <span>Marine safety holds <strong>{telemetry.marine?.holds ?? 0}</strong></span>
+                <p className="hint" role="status">{telemetry.marine?.waiting ? 'Waiting for marine life to clear' : 'Marine life protection enabled - simulated proximity sensing.'}</p>
               </div>
             </section>
               </div>

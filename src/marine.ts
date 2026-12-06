@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { wrapAngle, NAV_BOUND } from './navigation'
 import type { Rock } from './worldLayout'
+import { marineMovementSafe, nearestOnSegment, MARINE_RADIUS } from './marineSafety'
 
 const palettes = [
   { body: 0xe8a13e, back: 0xa84c1b, belly: 0xf9d7a0, stripe: 0xf8f4df, fin: 0xd07129 }, // clownfish-inspired
@@ -98,9 +99,24 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
     swimmers.push({group,tail,heading,pitch:0,goal:chooseGoal(group.position,heading),speed:.65+random()*.65,phase:random()*Math.PI*2,time:0})
   }
   const proposed=new THREE.Vector3()
-  return function updateMarine(dt:number,elapsed:number,robot:THREE.Vector3) {
+  function updateMarine(dt:number,elapsed:number,robot:THREE.Vector3, pickup?: THREE.Vector3) {
     for(const fish of swimmers) {
       const p=fish.group.position
+      // Give nearby marine life a clear retreat direction, including near the arm.
+      const threat=pickup ? nearestOnSegment(robot,pickup,p) : robot
+      const away=new THREE.Vector3(p.x-threat.x,p.y-threat.y,p.z-threat.z)
+      const range=away.length()
+      if(dt>0 && range<5.2) {
+        if(range<.001)away.set(1,0,0)
+        away.normalize()
+        proposed.copy(p).addScaledVector(away,1.65*dt)
+        proposed.y=clamp(proposed.y,1.9,9.3)
+        if(valid(proposed.x,proposed.y,proposed.z) && marineMovementSafe(p,proposed,[robot],MARINE_RADIUS)) {
+          p.copy(proposed);fish.heading=Math.atan2(away.x,away.z)
+          fish.group.rotation.set(0,fish.heading,0,'YXZ');fish.tail.rotation.y=Math.sin(elapsed*8+fish.phase)*.4
+          continue
+        }
+      }
       fish.time+=dt
       if(p.distanceTo(fish.goal)<2||fish.time>32){fish.goal=chooseGoal(p,fish.heading);fish.time=0}
       let dx=fish.goal.x-p.x,dz=fish.goal.z-p.z
@@ -118,11 +134,12 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
       fish.pitch+=(pitchTarget-fish.pitch)*Math.min(1,dt*2)
       const speed=fish.speed*(1-Math.min(.65,Math.abs(delta)*.25))
       proposed.set(p.x+Math.sin(fish.heading)*Math.cos(fish.pitch)*speed*dt,p.y+Math.sin(fish.pitch)*speed*dt,p.z+Math.cos(fish.heading)*Math.cos(fish.pitch)*speed*dt)
-      if(valid(proposed.x,proposed.y,proposed.z))p.copy(proposed)
+      if(valid(proposed.x,proposed.y,proposed.z) && marineMovementSafe(p,proposed,[robot],MARINE_RADIUS))p.copy(proposed)
       else{fish.goal=chooseGoal(p,fish.heading+Math.PI*.6);fish.time=0}
       // YXZ makes yaw followed by local pitch; forward displacement and model axis agree.
       fish.group.rotation.set(-fish.pitch,fish.heading,-clamp(delta,-.5,.5)*.18,'YXZ')
       fish.tail.rotation.y=Math.sin(elapsed*(5+fish.speed*2)+fish.phase)*.31
     }
   }
+  return { update: updateMarine, positions: () => swimmers.map(fish=>fish.group.position) }
 }
