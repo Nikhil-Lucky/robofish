@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { DOCK, PowerManager } from './power'
+import { DockMechanism, RISER, RISER_HEIGHTS } from './dockMechanism'
+import { createIndustrialDock } from './industrialDock'
 import type { PowerSnapshot, ReturnReason } from './power'
 import { Collector, STORAGE_CAPACITY } from './collection'
 import type { CollectionSnapshot } from './collection'
@@ -80,19 +82,8 @@ export function createOcean(
     return m
   }
 
-  // A low-profile docking pad sits below the robot's safe cruising height.
-  const dock = new THREE.Group()
-  dock.position.set(DOCK.x, seabedHeight(DOCK.x,DOCK.z)+.16, DOCK.z)
-  scene.add(dock)
-  const dockMetal = mat(0x294d57,.42,.55)
-  const dockGlow = new THREE.MeshStandardMaterial({color:0x75e4c9,emissive:0x38c9ac,emissiveIntensity:1.5})
-  mesh(new THREE.CylinderGeometry(2.2,2.35,.28,48),dockMetal,dock)
-  mesh(new THREE.CylinderGeometry(1.85,1.85,.06,48),mat(0x506e73,.65,.15),dock,0,.16)
-  mesh(new THREE.TorusGeometry(1.88,.055,8,48),dockGlow,dock,0,.22).rotation.x=Math.PI/2
-  for (const x of [-.85,.85]) mesh(new THREE.BoxGeometry(.13,.045,1.75),dockGlow,dock,x,.22,0)
-  const dockBeacon = new THREE.Mesh(new THREE.CylinderGeometry(.08,.08,.36,12),dockGlow)
-  dockBeacon.position.set(0,.3,-1.95); dock.add(dockBeacon)
   const power = new PowerManager()
+  const dockMechanism = new DockMechanism()
   let pendingReturn: ReturnReason | null = null
   let lastDockRequest = 0
   let lastResumeRequest = 0
@@ -261,6 +252,7 @@ export function createOcean(
     litterMeshes.push(g)
   }
 
+  const industrialDock = createIndustrialDock(scene, litterMeshes)
   const fish = new THREE.Group()
   scene.add(fish)
   const shell = mat(0xc6dce1, .32, .6)
@@ -338,8 +330,12 @@ export function createOcean(
 
   const hullRadius = 2.5
   const obstacles = rocks.map(([x, z, r]) => ({ center: new THREE.Vector3(x, r * .48, z), radius: r * 1.45 }))
+  // The vertical waste riser is a physical obstruction at every swimming depth.
   const navBarriers = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: Math.sqrt(Math.max(0, (o.radius + hullRadius) ** 2 - (CRUISE_Y - o.center.y) ** 2)) + .12 }))
   const sensorRocks = obstacles.map((o) => ({ x: o.center.x, z: o.center.z, radius: o.radius }))
+  navBarriers.push({x:RISER.x,z:RISER.z,radius:RISER.radius+hullRadius+.12})
+  sensorRocks.push({x:RISER.x,z:RISER.z,radius:RISER.radius})
+  for (const y of RISER_HEIGHTS) obstacles.push({center:new THREE.Vector3(RISER.x,y,RISER.z),radius:RISER.radius})
   const debris = litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] }))
   const navigator = new Navigator(navBarriers, sensorRocks, debris, { cruiseY: CRUISE_Y, minY: hullRadius, maxY: NAV_DEPTH-hullRadius, obstacles: obstacles.map(o=>({x:o.center.x,y:o.center.y,z:o.center.z,radius:o.radius+hullRadius+.08})) })
   function startPickup(item: (typeof debris)[number]) {
@@ -508,6 +504,8 @@ export function createOcean(
       reportClock = 1
       navigator.reset()
       power.reset()
+      dockMechanism.reset()
+      industrialDock.reset()
       pendingReturn = null
       lastDockRequest = s.dockRequest ?? 0
       lastResumeRequest = s.resumeRequest ?? 0
@@ -571,10 +569,14 @@ export function createOcean(
       lastCollectRequest = s.collectRequest
       if(s.running && power.operating && !pendingReturn && s.mode==='manual' && !collector.active) manualPickup()
     }
+    const attachment = dockMechanism.update(s.running ? dt : 0, power.atDock, fish.rotation.y)
+    if (power.atDock) fish.rotation.y = attachment.heading
     const serviceFrame = s.running && power.servicing
     if (serviceFrame) {
-      power.service(dt, collector.onboardCount, () => collector.unload(), s.mode === 'auto' && collector.snapshot().collected.length < debris.length)
+      if (attachment.locked) power.service(dt, collector.onboardCount, () => collector.unload(), s.mode === 'auto' && collector.snapshot().collected.length < debris.length)
       if (power.operating) navigator.interrupt()
+    } else if (attachment.latch > 0) {
+      // Release the cradle before movement resumes.
     } else if (collector.active) {
       if(s.running && power.operating) stored = animateCollection(dt)
     } else if (s.running && power.returning) {
@@ -649,6 +651,8 @@ export function createOcean(
     if (stored) missionLog.pickup({ id: stored.id, category: stored.label, seconds: Number(missionSeconds.toFixed(2)), x: stored.x, z: stored.z, depth: NAV_DEPTH - (seabedHeight(stored.x, stored.z) + .28), source: pickupSource })
     // Sample only while a mission is active; keep a final snapshot on pause.
     const powerNow=power.snapshot(fish.position)
+    const dockCargo = powerNow.state === 'Unloading' ? collector.snapshot().collected.slice(-collector.onboardCount).map(item=>item.id) : []
+    industrialDock.update(powerNow, dockCargo, attachment.latch, s.running ? dt : 0)
     const powerChanged=powerNow.state!==previousPowerState
     if ((activeMission || wasRunning || powerChanged) && (missionLog.due(missionSeconds) || stored || wasRunning !== activeMission || powerChanged)) {
       const nav = navigationSnapshot()
@@ -710,8 +714,14 @@ export function createOcean(
       camera.position.add(frameDelta);controls.target.add(frameDelta)
     }
     if (view === 'follow') {
-      offset.set(0, 3.4, -7.8).applyQuaternion(fish.quaternion).add(fish.position)
-      ahead.set(0, 0, 3.6).applyQuaternion(fish.quaternion).add(fish.position)
+      if (power.atDock || attachment.latch > 0) {
+        // Follow view smoothly opens up to show the complete service station.
+        offset.set(DOCK.x+10, 8.8, DOCK.z+12)
+        ahead.set(DOCK.x-1.5, 4.6, DOCK.z)
+      } else {
+        offset.set(0, 3.4, -7.8).applyQuaternion(fish.quaternion).add(fish.position)
+        ahead.set(0, 0, 3.6).applyQuaternion(fish.quaternion).add(fish.position)
+      }
       camera.position.lerp(offset, .075)
       target.copy(controls.target).lerp(ahead, .1)
       controls.target.copy(target)

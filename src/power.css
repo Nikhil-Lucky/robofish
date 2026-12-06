@@ -5,3 +5,26 @@
 .power-meter>div {height:100%;background:#76ddcd;border-radius:6px;transition:width .2s linear;}
 .power-meter>div[data-low=true] {background:#ffbb65;}
 .power-return:disabled {opacity:.45;cursor:not-allowed;}
+
+/* Compact header battery, with a charge-only lightning symbol. */
+.topbar-status {display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;}
+.header-power {display:flex;align-items:center;gap:6px;color:#76ddcd;flex:none;font-variant-numeric:tabular-nums;}
+.header-battery {width:34px;height:22px;overflow:visible;flex:none;}
+.header-battery-fill {transform-origin:4px 11px;transition:transform .2s linear;}
+.header-power-reading {display:grid;gap:1px;line-height:1.1;min-width:32px;}
+.header-power-reading strong {font-size:13px;color:#dcefee;}
+.header-power-reading small {font-size:10px;color:#f7df83;}
+.header-power.is-low {color:#ffbb65;}
+.header-power.is-charging {color:#76ddcd;}
+.header-power.is-charging .charge-bolt {animation:charge-pulse 1.25s ease-in-out infinite;}
+@keyframes charge-pulse {50% {opacity:.62;}}
+@media(prefers-reduced-motion:reduce) {.header-power.is-charging .charge-bolt {animation:none;} .header-battery-fill {transition:none;}}
+@media(max-width:520px) {
+  .topbar-status {gap:7px;}
+  .topbar-status .simulation-tag {padding:4px 7px;font-size:10px;gap:4px;}
+  .header-battery {width:27px;height:20px;}
+  .header-power {gap:4px;}
+  .header-power-reading strong {font-size:12px;}
+  .header-power-reading small {font-size:9px;}
+}
+@media(max-width:360px) {.topbar-status .simulation-tag {display:none;}}

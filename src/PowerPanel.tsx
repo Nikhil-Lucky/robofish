@@ -7,7 +7,7 @@ export default function PowerPanel({data,running,onReturn,onResume,remaining}:{d
   const state=data?.state??'Operating'
   const warning=percent<=LOW_BATTERY||state==='Dock route blocked'||state==='Battery depleted'
   return <section className="panel power-panel">
-    <div className="panel-head"><h2>Battery and docking</h2><span className={`status ${warning?'warning':running?'active':''}`}><i/>{state==='Operating'&&!running?'Standby':state}</span></div>
+    <div className="panel-head"><h2>Battery and docking</h2><span className={`status ${warning?'warning':running?'active':''}`}><i/>{state==='Operating'&&!running?'Standby':state==='Docked'&&data?.ready?'Ready':state}</span></div>
     <div className="control-body">
       <div className="power-level"><strong>{percent.toFixed(1)}%</strong><span>Simulated battery</span></div>
       <div className="power-meter" role="progressbar" aria-label="Battery charge" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}><div data-low={warning} style={{width:`${percent}%`}}/></div>

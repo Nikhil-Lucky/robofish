@@ -20,6 +20,7 @@ export class PowerManager {
   reset() { this.serviceElapsed = 0; this.ready = false; this.visits = 0; this.percent = 100; this.state = 'Operating'; this.reason = null; this.path = [] }
   get operating() { return this.state === 'Operating' }
   get returning() { return this.state === 'Returning to dock' }
+  get atDock() { return this.state === 'Docked' || this.state === 'Unloading' || this.state === 'Charging' }
   get servicing() { return this.state === 'Unloading' || this.state === 'Charging' || (this.state === 'Docked' && !this.ready) }
   get low() { return this.percent <= LOW_BATTERY }
   consume(dt: number, metres: number, camera: boolean, vision: boolean, collecting: boolean, turning: boolean) {

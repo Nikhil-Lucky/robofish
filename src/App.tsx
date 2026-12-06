@@ -258,7 +258,18 @@ function App() {
           </div>
           <strong>Robo<span>Fish</span></strong>
         </div>
-        <span className="simulation-tag"><i /> Simulation</span>
+        <div className="topbar-status">
+          <div className={`header-power${telemetry.power?.state === 'Charging' && running ? ' is-charging' : ''}${(telemetry.power?.percent ?? 100) <= 30 ? ' is-low' : ''}`} role="img" aria-label={`Battery ${(telemetry.power?.percent ?? 100).toFixed(1)}%, ${telemetry.power?.state ?? 'Standby'}`}>
+            <svg viewBox="0 0 36 22" aria-hidden="true" className="header-battery">
+              <rect x="1.5" y="3" width="29" height="16" rx="3" fill="none" stroke="currentColor" strokeWidth="1.6"/>
+              <rect x="32" y="7.5" width="2.5" height="7" rx="1" fill="currentColor"/>
+              <rect className="header-battery-fill" x="4" y="5.5" width="24" height="11" rx="1.4" style={{transform:`scaleX(${(telemetry.power?.percent ?? 100)/100})`}} fill="currentColor"/>
+              {telemetry.power?.state === 'Charging' && <path className="charge-bolt" d="M17 1l-7 11h6l-1 9 8-12h-6z" fill="#f7df83" stroke="#10242c" strokeWidth="1" strokeLinejoin="round"/>}
+            </svg>
+            <span className="header-power-reading"><strong>{Math.round(telemetry.power?.percent ?? 100)}%</strong>{telemetry.power?.state === 'Charging' && <small>{running ? 'Charging' : 'Paused'}</small>}</span>
+          </div>
+          <span className="simulation-tag"><i /> Simulation</span>
+        </div>
       </header>
 
       <main>
