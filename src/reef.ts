@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { HabitatKind } from './vegetationLayout'
 
 export type Random = () => number
 
@@ -188,4 +189,99 @@ export function coralGeometry(random: Random, variant: number) {
     }
   }
   return builder.geometry()
+}
+
+// Distinct habitat silhouettes: long ribbon kelp, fine seagrass, branching
+// sea fans, stony corals, hollow tube sponges and broad algae leaves.
+
+export function habitatGeometry(random: Random, kind: HabitatKind, variant: number) {
+  const b = new SurfaceBuilder()
+  const colors: Record<HabitatKind, number[]> = {
+    kelp: [0x9c8b39,0x7d9c36,0x657e2d,0xb1a34d], grass: [0x75a94b,0x4b9445,0x8fb85a,0x538f58],
+    fan: [0xd76150,0xe68a59,0xbd4c68,0xe59c76], coral: [0xd48265,0xd8ae69,0xc77189,0xbb8c9f],
+    sponge: [0xe8a447,0xc56e55,0x9a76ac,0xd6bd70], leaf: [0x418e65,0x68a76b,0x319f83,0x809d46],
+  }
+  const base = new THREE.Color(colors[kind][variant % 4])
+  const shade = (n: number) => base.clone().multiplyScalar(n)
+  const v = (x:number,y:number,z:number) => new THREE.Vector3(x,y,z)
+  function ribbon(start: THREE.Vector3, end: THREE.Vector3, width: number, bend: number, phase: number, steps = 12) {
+    const d=end.clone().sub(start), horizontal = Math.atan2(d.z,d.x)
+    const side=v(-Math.sin(horizontal),0,Math.cos(horizontal))
+    let prev:number[]=[]
+    for(let i=0;i<=steps;i++) {
+      const t=i/steps, center=start.clone().addScaledVector(d,t)
+      center.x+=Math.cos(phase)*bend*t*t;center.z+=Math.sin(phase)*bend*t*t
+      const w=width*Math.max(.015,Math.pow(Math.sin(Math.PI*(.055+.945*t)),.63))
+      const row:number[]=[]
+      for(let j=0;j<5;j++) {
+        const s=(j-2)/2, p=center.clone().addScaledVector(side,s*w)
+        p.y+=(1-s*s)*w*.32 + Math.sin(t*14+phase)*s*w*.22
+        p.x+=Math.sin(t*12+phase+s)*w*.15*t
+        row.push(b.vertex(p.x,p.y,p.z,shade(.65+t*.34+(j===2?.19:0)+random()*.08)))
+      }
+      if(prev.length) for(let j=0;j<4;j++){b.triangle(prev[j],row[j],prev[j+1]);b.triangle(prev[j+1],row[j],row[j+1])}
+      prev=row
+    }
+  }
+  function tube(a: THREE.Vector3, c: THREE.Vector3, r: number, tip: number, sides=7) {
+    const dir=c.clone().sub(a).normalize(), normal=v(0,1,0)
+    if(Math.abs(dir.dot(normal))>.95) normal.set(1,0,0)
+    normal.cross(dir).normalize();const binormal=dir.clone().cross(normal).normalize()
+    const rows:number[][]=[]
+    for(let i=0;i<2;i++) {
+      const p=i?c:a, rad=i?tip:r, row:number[]=[]
+      for(let j=0;j<sides;j++) {const theta=j/sides*Math.PI*2,q=p.clone().addScaledVector(normal,Math.cos(theta)*rad).addScaledVector(binormal,Math.sin(theta)*rad);row.push(b.vertex(q.x,q.y,q.z,shade(.76+i*.2+random()*.13)))}
+      rows.push(row)
+    }
+    for(let j=0;j<sides;j++){const k=(j+1)%sides;b.triangle(rows[0][j],rows[0][k],rows[1][j]);b.triangle(rows[1][j],rows[0][k],rows[1][k])}
+  }
+  if(kind==='grass' || kind==='leaf') {
+    const count=kind==='grass'?46:17
+    for(let i=0;i<count;i++) {
+      const a=random()*Math.PI*2,r=Math.sqrt(random())*.7,dir=random()*Math.PI*2,h=.38+random()*.65
+      const x=Math.cos(a)*r,z=Math.sin(a)*r
+      ribbon(v(x,0,z),v(x+Math.cos(dir)*.23,h,z+Math.sin(dir)*.23),kind==='grass'?.021+random()*.028:.09+random()*.12,.12+random()*.23,dir,kind==='grass'?8:12)
+    }
+  } else if(kind==='kelp') {
+    for(let stalk=0;stalk<5;stalk++) {
+      const a=stalk*Math.PI*2/5+random()*.35,x=Math.cos(a)*.25,z=Math.sin(a)*.25,h=.62+random()*.42
+      const stem=(t:number)=>v(x+Math.cos(a)*t*t*.25,h*t,z+Math.sin(a)*t*t*.25)
+      for(let j=0;j<12;j++)tube(stem(j/12),stem((j+1)/12),.018,.015,5)
+      for(let j=0;j<13;j++) {
+        const t=.15+j*.061, p=stem(t), angle=a+j*2.39, length=(.18+random()*.19)*(1-t*.35)
+        ribbon(p,v(p.x+Math.cos(angle)*length,p.y+.07+random()*.09,p.z+Math.sin(angle)*length),.055+random()*.045,.06,angle,8)
+      }
+    }
+  } else if(kind==='fan') {
+    function twig(a:THREE.Vector3,angle:number,length:number,r:number,level:number) {
+      const c=a.clone().add(v(Math.sin(angle)*length,Math.cos(angle)*length,(random()-.5)*.06))
+      tube(a,c,r,r*.72,5)
+      if(level===0)return
+      twig(c,angle-.25-random()*.23,length*.72,r*.65,level-1)
+      twig(c,angle+.25+random()*.23,length*.72,r*.65,level-1)
+    }
+    for(let i=0;i<7;i++)twig(v(0,.02,0),(i-3)*.29,.30+random()*.07,.025,4)
+  } else if(kind==='sponge') {
+    for(let k=0;k<10;k++) {
+      const a=random()*Math.PI*2,d=Math.sqrt(random())*.55,h=.3+random()*.65,r=.07+random()*.10
+      const x=Math.cos(a)*d,z=Math.sin(a)*d, rows:number[][]=[]
+      for(let i=0;i<=6;i++) {
+        const t=i/6,row:number[]=[]
+        for(let j=0;j<12;j++){const angle=j*Math.PI*2/12,rad=r*(.7+.35*t)*(1+.07*Math.sin(angle*3+k));row.push(b.vertex(x+Math.cos(angle)*rad+t*t*x*.23,h*t,z+Math.sin(angle)*rad+t*t*z*.23,shade(.66+.32*t+random()*.09)))}
+        rows.push(row)
+      }
+      const inner:number[]=[], deep:number[]=[]
+      for(let j=0;j<12;j++){const a=j*Math.PI*2/12;inner.push(b.vertex(x*1.23+Math.cos(a)*r*.67,h-.014,z*1.23+Math.sin(a)*r*.67,shade(.48)));deep.push(b.vertex(x*1.23+Math.cos(a)*r*.58,h*.62,z*1.23+Math.sin(a)*r*.58,shade(.25)))}
+      rows.push(inner,deep)
+      for(let i=0;i<rows.length-1;i++)for(let j=0;j<12;j++){const n=(j+1)%12;b.triangle(rows[i][j],rows[i][n],rows[i+1][j]);b.triangle(rows[i+1][j],rows[i][n],rows[i+1][n])}
+    }
+  }
+  const geometry=kind==='coral'?coralGeometry(random,variant):b.geometry()
+  // Normalize dimensions so the placement clearance covers the complete mesh.
+  const p=geometry.attributes.position
+  let radius=0,minY=Infinity,maxY=-Infinity
+  for(let i=0;i<p.count;i++){radius=Math.max(radius,Math.hypot(p.getX(i),p.getZ(i)));minY=Math.min(minY,p.getY(i));maxY=Math.max(maxY,p.getY(i))}
+  for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)/Math.max(.001,radius),(p.getY(i)-minY)/Math.max(.001,maxY-minY),p.getZ(i)/Math.max(.001,radius))
+  geometry.computeVertexNormals();geometry.computeBoundingSphere();geometry.computeBoundingBox()
+  return geometry
 }

@@ -16,7 +16,9 @@ import { generateWorld } from './worldLayout'
 import { createMarineLife } from './marine'
 import { marineMovementSafe, marinePickupSafe, marineSnapshot } from './marineSafety'
 import type { MarineSnapshot } from './marineSafety'
-import { coralGeometry, createSandTextures, seabedHeight, seaweedGeometry } from './reef'
+import { createSandTextures, seabedHeight, habitatGeometry } from './reef'
+import { habitatLayout } from './vegetationLayout'
+import type { HabitatKind, HabitatPatch } from './vegetationLayout'
 import type { NavigationSnapshot } from './navigation'
 import { appendWaterSample, sampleWater } from './waterQuality'
 import type { WaterSample } from './waterQuality'
@@ -142,96 +144,38 @@ export function createOcean(
     scene.add(rock)
   }
 
-  const occupied: { x: number; z: number; radius: number }[] = []
-  function clearOfStructures(x: number, z: number, gap: number) {
-    if (rocks.some(([rx, rz, r]) => Math.hypot(rx - x, rz - z) <= r * 1.35 + gap)) return false
-    if (world.litter.some(([lx, lz]) => Math.hypot(lx - x, lz - z) <= gap + .55)) return false
-    if (occupied.some(o => Math.hypot(o.x - x, o.z - z) <= o.radius + gap)) return false
-    if (Math.hypot(x, z - 2.6) < 3) return false
-    return true
+  // Dedicated local reef coverage instead of scattering most plants across the 180m map.
+  let habitatSeed=9187
+  const habitatRandom=()=>{habitatSeed=(Math.imul(1664525,habitatSeed)+1013904223)>>>0;return habitatSeed/4294967296}
+  const habitat = habitatLayout(rocks, world.litter, NAV_BOUND, DOCK, RISER, habitatRandom)
+  const reefMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, side: THREE.DoubleSide })
+  const templates = new Map<string, THREE.BufferGeometry>()
+  const plants: { mesh: THREE.Mesh; patch: HabitatPatch }[] = []
+  const kinds: HabitatKind[] = ['kelp', 'grass', 'fan', 'coral', 'sponge', 'leaf']
+  for (const kind of kinds) for (let i=0;i<4;i++) templates.set(`${kind}:${i}`, habitatGeometry(rand,kind,i))
+  const reefGeometries = [...templates.values()]
+  for (const patch of habitat) {
+    const geometry = templates.get(`${patch.kind}:${patch.variant}`)
+    if (!geometry) continue
+    const colony = new THREE.Mesh(geometry,reefMaterial)
+    colony.position.set(patch.x,seabedHeight(patch.x,patch.z)-.035,patch.z)
+    colony.scale.set(patch.radius,patch.height,patch.radius)
+    colony.rotation.y=patch.angle
+    scene.add(colony)
+    if (patch.kind==='kelp'||patch.kind==='grass'||patch.kind==='leaf'||patch.kind==='fan') plants.push({mesh:colony,patch})
   }
-  function reserve(x: number, z: number, radius: number) { occupied.push({ x, z, radius }) }
-  function openGround(limit: number, gap = .8, tries = 250): [number, number] | null {
-    for (let i = 0; i < tries; i++) {
-      const x = (rand() - .5) * limit * 2, z = (rand() - .5) * limit * 2
-      if (!clearOfStructures(x, z, gap)) continue
-      reserve(x, z, gap)
-      return [x, z]
+  const occupied = habitat.map(p=>({x:p.x,z:p.z,radius:p.radius+(p.kind==='kelp'?.9:.35)}))
+  function openGround(limit: number, gap = .8): [number, number] | null {
+    for (let i=0;i<250;i++) {
+      const x=(rand()-.5)*limit*2,z=(rand()-.5)*limit*2
+      if(rocks.some(([rx,rz,r])=>Math.hypot(rx-x,rz-z)<r*1.45+gap))continue
+      if(world.litter.some(([lx,lz])=>Math.hypot(lx-x,lz-z)<gap+1.5))continue
+      if(occupied.some(o=>Math.hypot(o.x-x,o.z-z)<o.radius+gap))continue
+      if(Math.hypot(x-DOCK.x,z-DOCK.z)<6.5+gap)continue
+      occupied.push({x,z,radius:gap});return [x,z]
     }
     return null
   }
-  function nearRock(limit: number, gap = .8, tries = 220): [number, number] | null {
-    for (let i = 0; i < tries; i++) {
-      const [rx, rz, rr] = rocks[Math.floor(rand() * rocks.length)]
-      if (Math.abs(rx) > limit || Math.abs(rz) > limit) continue
-      const angle = rand() * Math.PI * 2
-      const distance = rr * (1.25 + rand() * 1.35) + gap * (.55 + rand() * .35)
-      const x = rx + Math.cos(angle) * distance
-      const z = rz + Math.sin(angle) * distance
-      if (Math.abs(x) > limit || Math.abs(z) > limit) continue
-      if (!clearOfStructures(x, z, gap)) continue
-      reserve(x, z, gap)
-      return [x, z]
-    }
-    return openGround(limit, gap, tries)
-  }
-
-  const reefMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, side: THREE.DoubleSide })
-  const plantMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82, side: THREE.DoubleSide })
-  const plantVariants = Array.from({ length: 16 }, (_, i) => seaweedGeometry(rand, i))
-  const coralVariants = Array.from({ length: 14 }, (_, i) => coralGeometry(rand, i))
-  const plants: THREE.Group[] = []
-
-  function plantPatch(x: number, z: number, type: 'meadow' | 'rock' | 'background', scale = 1) {
-    const group = new THREE.Group()
-    group.position.set(x, seabedHeight(x, z) - .02, z)
-    group.rotation.y = rand() * Math.PI * 2
-    const count = type === 'rock' ? 2 + Math.floor(rand() * 3) : type === 'meadow' ? 3 + Math.floor(rand() * 3) : 1 + Math.floor(rand() * 2)
-    const radius = type === 'meadow' ? .68 : type === 'rock' ? .52 : .4
-    for (let i = 0; i < count; i++) {
-      const blade = new THREE.Mesh(plantVariants[Math.floor(rand() * plantVariants.length)], plantMaterial)
-      const angle = rand() * Math.PI * 2
-      const distance = count === 1 ? 0 : rand() * radius
-      blade.position.set(Math.cos(angle) * distance, rand() * .02, Math.sin(angle) * distance)
-      blade.rotation.y = rand() * Math.PI * 2
-      blade.scale.setScalar((.48 + rand() * .72) * scale * (type === 'background' ? .8 : 1))
-      group.add(blade)
-    }
-    group.userData.swayPhase = rand() * Math.PI * 2
-    group.userData.swaySpeed = .45 + rand() * .65
-    group.userData.swayStrength = (type === 'background' ? .045 : type === 'rock' ? .06 : .072) * (.9 + rand() * .35)
-    scene.add(group)
-    plants.push(group)
-  }
-
-  // Fixed reef colonies create a more natural marine habitat around the rocks.
-  for (let i = 0; i < 30; i++) {
-    const location = i < 20 ? nearRock(NAV_BOUND - 6, 1.05) : openGround(NAV_BOUND - 8, 1.25)
-    if (!location) continue
-    const [x, z] = location
-    const colony = new THREE.Mesh(coralVariants[i % coralVariants.length], reefMaterial)
-    colony.position.set(x, seabedHeight(x, z) - .03, z)
-    colony.scale.setScalar(.55 + rand() * .85)
-    colony.rotation.y = rand() * Math.PI * 2
-    scene.add(colony)
-  }
-
-  // Dense foreground and mid-ground meadows.
-  for (let i = 0; i < 110; i++) {
-    const location = i < 70 ? nearRock(NAV_BOUND - 5, .48) : openGround(NAV_BOUND - 6, .44)
-    if (!location) continue
-    plantPatch(location[0], location[1], i < 70 ? 'rock' : 'meadow', .9 + rand() * .35)
-  }
-
-  // Background filler so the world looks richer without blocking the robot path.
-  for (let i = 0; i < 90; i++) {
-    const location = openGround(NAV_BOUND - 3, .34)
-    if (!location) continue
-    plantPatch(location[0], location[1], 'background', .72 + rand() * .26)
-  }
-
-  // Dispose shared templates too if the placement loop could not use one.
-  const reefGeometries = [...plantVariants, ...coralVariants]
 
   const starfishMat = mat(0xd98562, .78)
   function addStarfish(x: number, z: number, scale = 1) {
@@ -789,13 +733,12 @@ export function createOcean(
       })
     }
 
-    for (let i = 0; i < plants.length; i++) {
-      const plant = plants[i]
-      const phase = plant.userData.swayPhase ?? i * .61
-      const speedScale = plant.userData.swaySpeed ?? 1
-      const strength = plant.userData.swayStrength ?? .06
-      plant.rotation.z = Math.sin(currentSeconds * (.58 + speedScale * .32) + phase) * strength - current.x * (.17 + strength * 1.6)
-      plant.rotation.x = Math.cos(currentSeconds * (.42 + speedScale * .28) + phase * .8) * strength * .66 + current.z * (.16 + strength * 1.45)
+    // Ambient sway continues before Start, just like the marine fish animation.
+    const ambientCurrent=waterCurrent(elapsed,s.currentStrength??DEFAULT_CURRENT)
+    for (const {mesh: plant,patch} of plants) {
+      const strength=patch.kind==='kelp'?.045:patch.kind==='fan'?.018:.035
+      plant.rotation.z=Math.sin(elapsed*patch.speed+patch.phase)*strength-ambientCurrent.x*.075
+      plant.rotation.x=Math.cos(elapsed*patch.speed*.8+patch.phase)*strength*.6+ambientCurrent.z*.075
     }
 
     if (s.running && current.speed > 0) {
