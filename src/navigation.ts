@@ -23,6 +23,33 @@ export type NavigationSnapshot = {
 export const NAV_BOUND = 90
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z)
 export const wrapAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
+// Fixed 20 m cells: counts are based only on detected or collected debris.
+export const POLLUTION_CELL = 20
+export type PollutionZone = { x: number; z: number; detected: number; collected: number; remaining: number }
+const cellOrigin = (value: number) => Math.min(NAV_BOUND - POLLUTION_CELL, Math.max(-NAV_BOUND, Math.floor((value + NAV_BOUND) / POLLUTION_CELL) * POLLUTION_CELL - NAV_BOUND))
+const zoneKey = (p: Point) => `${cellOrigin(p.x)},${cellOrigin(p.z)}`
+export function pollutionZones(discovered: readonly Debris[], inspected: readonly number[]): PollutionZone[] {
+  const zones = new Map<string, PollutionZone>()
+  const collected = new Set(inspected), seen = new Set<number>()
+  for (const item of discovered) {
+    if (seen.has(item.id)) continue
+    seen.add(item.id)
+    const key = zoneKey(item)
+    const zone = zones.get(key) ?? { x: cellOrigin(item.x), z: cellOrigin(item.z), detected: 0, collected: 0, remaining: 0 }
+    zone.detected++
+    if (collected.has(item.id)) zone.collected++
+    else zone.remaining++
+    zones.set(key, zone)
+  }
+  return [...zones.values()].sort((a,b)=>a.z-b.z || a.x-b.x)
+}
+// Bounded density bonus balances known waste clusters against travel distance.
+// A matched YOLO target remains the first priority in assisted mode.
+export function rankWaste(position: Point, candidates: readonly Debris[], zones: readonly PollutionZone[], visionIds: ReadonlySet<number>): Debris[] {
+  const counts = new Map(zones.map(zone=>[zoneKey(zone),zone.remaining]))
+  const score = (item: Debris) => distance(position,item) - Math.min(20, 5 * Math.max(0,(counts.get(zoneKey(item)) ?? 0)-1))
+  return [...candidates].sort((a,b)=>Number(visionIds.has(b.id))-Number(visionIds.has(a.id)) || score(a)-score(b) || a.id-b.id)
+}
 const step = 1
 const size = NAV_BOUND * 2 + 1
 
@@ -300,9 +327,8 @@ export class Navigator {
     }
     if (this.inspected.size === this.debris.length) { this.status = 'Complete'; return { heading, speed: 0 } }
     if (!this.path.length) {
-      const targets = [...this.discovered.values()]
-        .filter((d) => !this.inspected.has(d.id) && !this.failed.has(d.id))
-        .sort((a, b) => (this.visionAssisted ? Number(this.visionIds.has(b.id)) - Number(this.visionIds.has(a.id)) : 0) || distance(position, a) - distance(position, b))
+      const known = [...this.discovered.values()]
+      const targets = rankWaste(position, known.filter(d=>!this.inspected.has(d.id) && !this.failed.has(d.id)), pollutionZones(known,[...this.inspected]), this.visionAssisted ? this.visionIds : new Set<number>())
       for (const item of targets) {
         const path = this.routeToWaste(position, item)
         this.plans++

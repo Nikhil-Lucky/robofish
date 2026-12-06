@@ -1,3 +1,7 @@
 .navigation-source.mode-switch { grid-template-columns: repeat(2,minmax(0,1fr)); margin-bottom: 12px; }
 .navigation-source button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
 .detection-body .nav-target { margin-bottom: 12px; }
+
+.pollution-switch.mode-switch { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: 10px; }
+.pollution-switch button { min-height: 40px; padding-inline: 4px; white-space: normal; font-size: 11px; }
+.pollution-legend { padding-bottom: 8px; border-bottom: 1px solid #29404a; }

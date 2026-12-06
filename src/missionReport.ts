@@ -1,5 +1,5 @@
 import type { CollectionSnapshot } from './collection'
-import type { NavigationSnapshot } from './navigation'
+import { POLLUTION_CELL, pollutionZones, type NavigationSnapshot } from './navigation'
 import type { WaterSample } from './waterQuality'
 import type { MissionLogSnapshot } from './missionLog'
 import type { PowerSnapshot } from './power'
@@ -34,8 +34,10 @@ export function createMissionReport(input: MissionReportInput, exportedAt: strin
   const pickups = input.missionLog?.pickups ?? []
   const eventById = new Map(pickups.map(p => [p.id, p]))
   const latest = input.waterSamples?.at(-1) ?? samples.at(-1) ?? null
+  const zones = pollutionZones(input.navigation?.discovered ?? items,input.navigation?.inspected ?? items.map(item=>item.id))
   return {
-    project: 'RoboFish', schemaVersion: 4, exportedAt,
+    pollutionMap: { cellSizeM: POLLUTION_CELL, source: 'Discovered debris only; blank cells are unknown', zones, remainingHotspots: zones.filter(zone=>zone.remaining>=3).length },
+    project: 'RoboFish', schemaVersion: 5, exportedAt,
     batteryPercent: input.power ? rounded(input.power.percent) : null, powerState: input.power?.state ?? null, dockReturnReason: input.power?.reason ?? null,
     onboardWaste: input.collection?.onboard ?? null, unloadedWaste: input.collection?.unloaded ?? null, storageCapacity: input.collection?.capacity ?? null, dockVisits: input.power?.dockVisits ?? null,
     environment: 'Software simulation', mode: input.mode,
@@ -65,7 +67,7 @@ const csvCell = (value: string | number | boolean | null | undefined) => {
   return `"${str.replace(/"/g, '""')}"`
 }
 // A single rectangular table: summary, category totals, sensor history and individual pickups.
-const columns = ['record_type','metric','value','unit','mission_time_s','x_m','z_m','depth_m','speed_m_s','clearance_m','visibility_percent','ph','turbidity_ntu','temperature_c','dissolved_oxygen_mg_l','distance_m','safety_stops','route_plans','located_count','collected_count','remaining_count','mode','navigation_mode','item_id','item_category','collection_source','blocked','heading_deg','battery_percent','power_state','onboard_count','unloaded_count','dock_visits'] as const
+const columns = ['record_type','metric','value','unit','mission_time_s','x_m','z_m','depth_m','speed_m_s','clearance_m','visibility_percent','ph','turbidity_ntu','temperature_c','dissolved_oxygen_mg_l','distance_m','safety_stops','route_plans','located_count','collected_count','remaining_count','mode','navigation_mode','item_id','item_category','collection_source','blocked','heading_deg','battery_percent','power_state','onboard_count','unloaded_count','dock_visits','zone_detected_count','zone_collected_count','zone_remaining_count'] as const
 type Row = Partial<Record<typeof columns[number], string | number | boolean | null>>
 export function missionCsv(r: MissionReport) {
   const rows: Row[] = []
@@ -78,6 +80,8 @@ export function missionCsv(r: MissionReport) {
   summary('Depth',r.depthM,'m'); summary('Speed',r.speedMps,'m/s'); summary('Clearance',r.clearanceM,'m'); summary('Visibility',r.visibilityPercent,'%')
   summary('Safety stops',r.safetyStops,'count'); summary('Route plans',r.routePlans,'count'); summary('Located',r.locatedByAutonomousNavigation,'items')
   summary('Total waste',r.totalWaste,'items'); summary('Collected',r.collected,'items'); summary('Remaining',r.remaining,'items'); summary('Cleaned',r.cleanedPercent,'%'); summary('Mission samples',r.sampleCount,'count')
+  summary('Pollution map source',r.pollutionMap.source); summary('Pollution cell size',r.pollutionMap.cellSizeM,'m'); summary('Known remaining hotspots',r.pollutionMap.remainingHotspots,'count');
+  for(const zone of r.pollutionMap.zones) rows.push({record_type:'pollution_zone',x_m:zone.x,z_m:zone.z,zone_detected_count:zone.detected,zone_collected_count:zone.collected,zone_remaining_count:zone.remaining});
   summary('Sensor source',r.waterSampleSource); summary('Limitations',r.limitations)
   for (const [category,count] of Object.entries(r.collectionByCategory)) rows.push({record_type:'category_total',metric:category,value:count,unit:'items',item_category:category})
   if (r.latestWaterReading) {
