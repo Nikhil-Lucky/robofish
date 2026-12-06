@@ -319,7 +319,7 @@ export function createOcean(
     if (finished) {g.visible=false;navigator.recordCollection(finished);reportClock=1;return finished}
   }
 
-  const marineLife = createMarineLife(scene, rocks, rand)
+  const marineLife = createMarineLife(scene, rocks)
   let marineHolds = 0, marineHoldUntil = -1
   let marinePickupBlocked = false
   let marineTarget: THREE.Vector3 | undefined
@@ -557,7 +557,8 @@ export function createOcean(
     const current=waterCurrent(currentSeconds,s.currentStrength??DEFAULT_CURRENT)
     const travelDt=dt*propulsionFactor(current,fish.rotation.y)
     if (s.running) moveDebris(current,dt)
-    marineLife.update(s.running ? dt : 0,elapsed,fish.position,collector.active ? pickupOrigin : currentSeconds<marineHoldUntil ? marineTarget : undefined)
+    // Ambient life uses the render clock; only the robot mission obeys Start/Pause.
+    marineLife.update(dt,elapsed,fish.position,collector.active ? pickupOrigin : currentSeconds<marineHoldUntil ? marineTarget : undefined)
     marinePickupBlocked=false
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
 

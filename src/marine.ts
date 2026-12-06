@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import { wrapAngle, NAV_BOUND } from './navigation'
+import { wrapAngle } from './navigation'
+import { marineSpawn, MARINE_BOUND, validMarinePosition } from './marineSpawn'
+import { RISER } from './dockMechanism'
 import type { Rock } from './worldLayout'
 import { marineMovementSafe, nearestOnSegment, MARINE_RADIUS } from './marineSafety'
 
@@ -10,7 +12,7 @@ const palettes = [
   { body: 0x99b8c2, back: 0x36728b, belly: 0xe1e6d7, stripe: 0x4ba4b9, fin: 0x829a9d }, // schooling fish
 ]
 
-type Swimmer = { group: THREE.Group; tail: THREE.Group; goal: THREE.Vector3; heading: number; pitch: number; speed: number; phase: number; time: number }
+type Swimmer = { group: THREE.Group; tail: THREE.Group; goal: THREE.Vector3; heading: number; pitch: number; speed: number; phase: number; time: number; wanderFor: number; blockedFor: number }
 const material = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: .53, metalness: 0 })
 
 // All anatomy uses +Z as the forward direction, exactly like the steering logic.
@@ -68,12 +70,12 @@ function createFish(species: number, scale: number) {
   return {group,tail}
 }
 
-export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () => number) {
+export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () => number = Math.random) {
   const swimmers: Swimmer[]=[]
-  const boundary=NAV_BOUND-7
+  const boundary=MARINE_BOUND
   const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n))
   function valid(x:number,y:number,z:number) {
-    return Math.abs(x)<boundary&&Math.abs(z)<boundary&&rocks.every(([rx,rz,r])=>Math.hypot(x-rx,y-r*.48,z-rz)>r*1.45+.9)
+    return validMarinePosition(x,y,z,rocks)
   }
   function chooseGoal(p: THREE.Vector3, heading: number) {
     for(let i=0;i<40;i++) {
@@ -84,19 +86,16 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
       const y=clamp(p.y+(random()-.5)*2.5,1.9,9.3)
       if(valid(x,y,z)&&Math.hypot(x-p.x,z-p.z)>4)return new THREE.Vector3(x,y,z)
     }
-    return new THREE.Vector3(0,8,0)
+    return new THREE.Vector3(p.x,p.y,p.z)
   }
   for(let i=0;i<22;i++) {
     const species=i%4
     const {group,tail}=createFish(species, species===3?.65+random()*.22:.85+random()*.4)
-    for(let j=0;j<100;j++) {
-      const range=i<9?17:boundary-2
-      const x=(random()-.5)*range*2,z=(random()-.5)*range*2,y=2.7+random()*5.3
-      if(valid(x,y,z)&&Math.hypot(x,z-2.6)>3){group.position.set(x,y,z);break}
-    }
+    const spawn=marineSpawn(i,rocks,swimmers.map(fish=>fish.group.position),random)
+    group.position.set(spawn.x,spawn.y,spawn.z)
     const heading=random()*Math.PI*2
     group.rotation.y=heading;scene.add(group)
-    swimmers.push({group,tail,heading,pitch:0,goal:chooseGoal(group.position,heading),speed:.65+random()*.65,phase:random()*Math.PI*2,time:0})
+    swimmers.push({group,tail,heading,pitch:0,goal:chooseGoal(group.position,heading),speed:.65+random()*.65,phase:random()*Math.PI*2,time:0,wanderFor:12+random()*20,blockedFor:0})
   }
   const proposed=new THREE.Vector3()
   function updateMarine(dt:number,elapsed:number,robot:THREE.Vector3, pickup?: THREE.Vector3) {
@@ -112,13 +111,13 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
         proposed.copy(p).addScaledVector(away,1.65*dt)
         proposed.y=clamp(proposed.y,1.9,9.3)
         if(valid(proposed.x,proposed.y,proposed.z) && marineMovementSafe(p,proposed,[robot],MARINE_RADIUS)) {
-          p.copy(proposed);fish.heading=Math.atan2(away.x,away.z)
+          p.copy(proposed);fish.blockedFor=0;fish.heading=Math.atan2(away.x,away.z)
           fish.group.rotation.set(0,fish.heading,0,'YXZ');fish.tail.rotation.y=Math.sin(elapsed*8+fish.phase)*.4
           continue
         }
       }
       fish.time+=dt
-      if(p.distanceTo(fish.goal)<2||fish.time>32){fish.goal=chooseGoal(p,fish.heading);fish.time=0}
+      if(p.distanceTo(fish.goal)<2||fish.time>fish.wanderFor){fish.goal=chooseGoal(p,fish.heading);fish.time=0;fish.wanderFor=12+random()*20}
       let dx=fish.goal.x-p.x,dz=fish.goal.z-p.z
       const d=Math.max(.001,Math.hypot(dx,dz));dx/=d;dz/=d
       for(const [x,z,r] of rocks) {
@@ -126,6 +125,8 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
         const ax=p.x-x,az=p.z-z,dist=Math.hypot(ax,az),avoid=r*1.45+4
         if(dist<avoid&&dist>.001){const force=(1-dist/avoid)*3.5;dx+=ax/dist*force;dz+=az/dist*force}
       }
+      const px=p.x-RISER.x,pz=p.z-RISER.z,pdist=Math.hypot(px,pz),pipeAvoid=RISER.radius+4
+      if(pdist<pipeAvoid&&pdist>.001){const force=(1-pdist/pipeAvoid)*3.5;dx+=px/pdist*force;dz+=pz/pdist*force}
       const ax=p.x-robot.x,az=p.z-robot.z,dist=Math.hypot(ax,az)
       if(dist<5&&dist>.001&&Math.abs(p.y-robot.y)<2.5){dx+=ax/dist*(1-dist/5)*2.8;dz+=az/dist*(1-dist/5)*2.8}
       const desired=Math.atan2(dx,dz),delta=wrapAngle(desired-fish.heading)
@@ -134,8 +135,12 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
       fish.pitch+=(pitchTarget-fish.pitch)*Math.min(1,dt*2)
       const speed=fish.speed*(1-Math.min(.65,Math.abs(delta)*.25))
       proposed.set(p.x+Math.sin(fish.heading)*Math.cos(fish.pitch)*speed*dt,p.y+Math.sin(fish.pitch)*speed*dt,p.z+Math.cos(fish.heading)*Math.cos(fish.pitch)*speed*dt)
-      if(valid(proposed.x,proposed.y,proposed.z) && marineMovementSafe(p,proposed,[robot],MARINE_RADIUS))p.copy(proposed)
-      else{fish.goal=chooseGoal(p,fish.heading+Math.PI*.6);fish.time=0}
+      if(valid(proposed.x,proposed.y,proposed.z) && marineMovementSafe(p,proposed,[robot],MARINE_RADIUS)){p.copy(proposed);fish.blockedFor=0}
+      else {
+        fish.blockedFor+=dt
+        // Give steering time to turn instead of choosing a new random goal every frame.
+        if(fish.blockedFor>=1.5){fish.goal=chooseGoal(p,fish.heading+Math.PI*.6);fish.time=0;fish.blockedFor=0}
+      }
       // YXZ makes yaw followed by local pitch; forward displacement and model axis agree.
       fish.group.rotation.set(-fish.pitch,fish.heading,-clamp(delta,-.5,.5)*.18,'YXZ')
       fish.tail.rotation.y=Math.sin(elapsed*(5+fish.speed*2)+fish.phase)*.31
