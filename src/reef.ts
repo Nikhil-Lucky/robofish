@@ -69,9 +69,9 @@ export function createSandTextures() {
 
 export function seaweedGeometry(random: Random, variant: number) {
   const builder = new SurfaceBuilder()
-  const palette = [0x44784a, 0x2e7761, 0x668646, 0x397e6c]
+  const palette = [0x44784a, 0x2e7761, 0x668646, 0x397e6c, 0x517b58, 0x6a7c45, 0x2c6c63, 0x5b8a72]
   const base = new THREE.Color(palette[variant % palette.length])
-  const leaves = 7 + Math.floor(random() * 5)
+  const leaves = 8 + Math.floor(random() * 6)
   for (let leaf = 0; leaf < leaves; leaf++) {
     const angle = random() * Math.PI * 2
     const dx = Math.cos(angle), dz = Math.sin(angle)
@@ -109,7 +109,7 @@ export function seaweedGeometry(random: Random, variant: number) {
 
 export function coralGeometry(random: Random, variant: number) {
   const builder = new SurfaceBuilder()
-  const palette = [0xc67f58, 0xb95e65, 0xdbad78, 0xaa796b, 0x9e768d]
+  const palette = [0xc67f58, 0xb95e65, 0xdbad78, 0xaa796b, 0x9e768d, 0x8c945d, 0xb36d5d]
   const base = new THREE.Color(palette[variant % palette.length])
   const fan = variant % 5 === 3
   const plate = variant % 5 === 4
