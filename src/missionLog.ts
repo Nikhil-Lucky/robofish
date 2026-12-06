@@ -2,6 +2,9 @@ import type { WaterSample } from './waterQuality'
 import type { PowerState } from './power'
 
 export type MissionSample = WaterSample & {
+  onboardCount?: number
+  unloadedCount?: number
+  dockVisits?: number
   batteryPercent?: number
   powerState?: PowerState
   distanceM: number

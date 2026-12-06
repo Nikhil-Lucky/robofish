@@ -75,6 +75,7 @@ function App() {
   const [reset, setReset] = useState(0)
   const [collectRequest, setCollectRequest] = useState(0)
   const [dockRequest, setDockRequest] = useState(0)
+  const [resumeRequest, setResumeRequest] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraReady, setCameraReady] = useState(false)
@@ -104,8 +105,8 @@ function App() {
   const host = useRef<HTMLDivElement>(null)
   const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:false, visionEpoch:0 })
   useEffect(() => {
-    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest }
-  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest])
+    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest }
+  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest])
 
   useEffect(() => {
     const node = host.current
@@ -220,7 +221,7 @@ function App() {
   }
 
   const powerOperating = !telemetry.power || telemetry.power.state === 'Operating'
-  const canCollect = powerOperating && running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
+  const canCollect = powerOperating && running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.onboard ?? 0) < (telemetry.collection?.capacity ?? 12) && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
   const collectionMessage = telemetry.collection?.active ? `Collecting ${telemetry.collection.active.label.toLowerCase()}` : telemetry.collection?.message
   const status = !running
     ? 'Standby'
@@ -236,7 +237,7 @@ function App() {
           ? telemetry.navigation?.status || 'Searching'
           : 'Preset cruise'
   const reportData: MissionReportInput = {
-    total: sceneCounts.waste, running: running && (powerOperating || telemetry.power?.state === 'Returning to dock'), mode, visionNavigation, visibility, status,
+    total: sceneCounts.waste, running: running && (powerOperating || telemetry.power?.state === 'Returning to dock' || telemetry.power?.state === 'Unloading' || telemetry.power?.state === 'Charging'), mode, visionNavigation, visibility, status,
     missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
     depth: telemetry.depth, speed: telemetry.speed, clearance: telemetry.clearance,
     stops: telemetry.stops, navigation: telemetry.navigation, collection: telemetry.collection,
@@ -411,7 +412,7 @@ function App() {
                 <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
             </section>
-            <PowerPanel data={telemetry.power} running={running} onReturn={()=>{clearInputs();setDockRequest(n=>n+1)}} />
+            <PowerPanel data={telemetry.power} running={running} onReturn={()=>{clearInputs();setDockRequest(n=>n+1)}} onResume={()=>{clearInputs();setResumeRequest(n=>n+1)}} remaining={sceneCounts.waste-(telemetry.collection?.collected.length??0)} />
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
             </div>
           </div>

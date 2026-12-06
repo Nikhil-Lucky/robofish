@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { DOCK, PowerManager } from './power'
 import type { PowerSnapshot, ReturnReason } from './power'
-import { Collector } from './collection'
+import { Collector, STORAGE_CAPACITY } from './collection'
 import type { CollectionSnapshot } from './collection'
 import { movementAxes } from './movement'
 import type { JoystickInput } from './movement'
@@ -22,7 +22,7 @@ import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNaviga
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot; power?: PowerSnapshot }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = 12
@@ -95,6 +95,7 @@ export function createOcean(
   const power = new PowerManager()
   let pendingReturn: ReturnReason | null = null
   let lastDockRequest = 0
+  let lastResumeRequest = 0
 
   const sandTextures = createSandTextures()
   const floorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: sandTextures.map, bumpMap: sandTextures.bumpMap, bumpScale: .09 })
@@ -286,7 +287,7 @@ export function createOcean(
   // A deployable simulated grabber and a compact storage pod beneath the hull.
   const bay = mesh(new THREE.BoxGeometry(.76, .34, 1.05), dark, fish, 0, -.66, -.12)
   mesh(new THREE.BoxGeometry(.66, .055, .86), blue, bay, 0, -.19, 0)
-  const collector = new Collector()
+  const collector = new Collector(STORAGE_CAPACITY)
   const arm = new THREE.Group(); scene.add(arm); arm.visible = false
   const shaft = mesh(new THREE.CylinderGeometry(.075, .11, 1, 12), shell, arm)
   const claw = new THREE.Group(); arm.add(claw)
@@ -342,7 +343,7 @@ export function createOcean(
   const debris = litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] }))
   const navigator = new Navigator(navBarriers, sensorRocks, debris, { cruiseY: CRUISE_Y, minY: hullRadius, maxY: NAV_DEPTH-hullRadius, obstacles: obstacles.map(o=>({x:o.center.x,y:o.center.y,z:o.center.z,radius:o.radius+hullRadius+.08})) })
   function startPickup(item: (typeof debris)[number]) {
-    if (!power.operating || pendingReturn || collector.has(item.id) || collector.active) return false
+    if (!power.operating || pendingReturn || collector.has(item.id) || collector.active || collector.full) return false
     const g = litterMeshes[item.id]
     if (Math.hypot(item.x-fish.position.x,item.z-fish.position.z)>3.25 || fish.position.distanceTo(g.position)>4.8 || !segmentSafe(fish.position,item,sensorRocks)) return false
     if (!collector.begin(item)) return false
@@ -509,6 +510,7 @@ export function createOcean(
       power.reset()
       pendingReturn = null
       lastDockRequest = s.dockRequest ?? 0
+      lastResumeRequest = s.resumeRequest ?? 0
       lastEvidence = null
       resetCollection()
       waterSamples = []
@@ -537,9 +539,14 @@ export function createOcean(
       lastDockRequest = s.dockRequest ?? 0
       if (power.operating) pendingReturn = 'Manual request'
     }
+    if ((s.resumeRequest ?? 0) !== lastResumeRequest) {
+      lastResumeRequest = s.resumeRequest ?? 0
+      if (s.running && collector.snapshot().collected.length < debris.length && power.resume()) navigator.interrupt()
+    }
     if (s.running && power.operating && !pendingReturn) {
-      if (power.low) pendingReturn = 'Low battery'
-      else if (s.mode === 'auto' && collector.snapshot().collected.length === debris.length) pendingReturn = 'Mission complete'
+      if (s.mode === 'auto' && collector.snapshot().collected.length === debris.length) pendingReturn = 'Mission complete'
+      else if (power.low) pendingReturn = 'Low battery'
+      else if (collector.full) pendingReturn = 'Storage full'
     }
     // Finish any in-progress pickup before taking control of the return route.
     if (s.running && pendingReturn && !collector.active && power.operating) {
@@ -564,7 +571,11 @@ export function createOcean(
       lastCollectRequest = s.collectRequest
       if(s.running && power.operating && !pendingReturn && s.mode==='manual' && !collector.active) manualPickup()
     }
-    if (collector.active) {
+    const serviceFrame = s.running && power.servicing
+    if (serviceFrame) {
+      power.service(dt, collector.onboardCount, () => collector.unload(), s.mode === 'auto' && collector.snapshot().collected.length < debris.length)
+      if (power.operating) navigator.interrupt()
+    } else if (collector.active) {
       if(s.running && power.operating) stored = animateCollection(dt)
     } else if (s.running && power.returning) {
       proposed.copy(fish.position)
@@ -628,9 +639,9 @@ export function createOcean(
 
     tail.rotation.y = s.running && (speed > 0 || turning) ? Math.sin(elapsed * 8) * .42 : 0
 
-    const activeMission = s.running && (power.operating || power.returning)
+    const activeMission = s.running && (power.operating || power.returning || power.servicing || serviceFrame)
     if (activeMission) {
-      power.consume(dt,previousPosition.distanceTo(fish.position),s.cameraEnabled,s.visionNavigation,Boolean(collector.active),turning)
+      if (!serviceFrame) power.consume(dt,previousPosition.distanceTo(fish.position),s.cameraEnabled,s.visionNavigation,Boolean(collector.active),turning)
       missionSeconds += dt
       missionDistance += previousPosition.distanceTo(fish.position)
     }
@@ -641,9 +652,10 @@ export function createOcean(
     const powerChanged=powerNow.state!==previousPowerState
     if ((activeMission || wasRunning || powerChanged) && (missionLog.due(missionSeconds) || stored || wasRunning !== activeMission || powerChanged)) {
       const nav = navigationSnapshot()
-      const count = collector.snapshot().collected.length
+      const cargo = collector.snapshot()
+      const count = cargo.collected.length
       const sample = sampleWater({ x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: missionSeconds })
-      missionLog.record({ ...sample, seconds: Number(missionSeconds.toFixed(3)), distanceM: missionDistance, speedMps: speed, clearanceM: Math.max(0, clearance(fish.position)), visibilityPercent: s.visibility, headingDeg: ((fish.rotation.y * 180 / Math.PI) % 360 + 360) % 360, blocked, safetyStops: stops, routePlans: nav.plans, located: nav.discovered.length, collected: count, remaining: sceneCounts.waste - count, mode: s.mode, navigationMode: s.visionNavigation ? 'yolo-assisted' : 'sensor-guided', batteryPercent: powerNow.percent, powerState: powerNow.state }, Boolean(stored) || !activeMission || !wasRunning || powerChanged)
+      missionLog.record({ ...sample, seconds: Number(missionSeconds.toFixed(3)), distanceM: missionDistance, speedMps: speed, clearanceM: Math.max(0, clearance(fish.position)), visibilityPercent: s.visibility, headingDeg: ((fish.rotation.y * 180 / Math.PI) % 360 + 360) % 360, blocked, safetyStops: stops, routePlans: nav.plans, located: nav.discovered.length, collected: count, remaining: sceneCounts.waste - count, mode: s.mode, navigationMode: s.visionNavigation ? 'yolo-assisted' : 'sensor-guided', batteryPercent: powerNow.percent, powerState: powerNow.state, onboardCount: cargo.onboard, unloadedCount: cargo.unloaded, dockVisits: powerNow.dockVisits }, Boolean(stored) || !activeMission || !wasRunning || powerChanged)
       if (wasRunning !== activeMission || stored || powerChanged) reportClock = 1
     }
     wasRunning = activeMission
