@@ -9,7 +9,7 @@ const out = fs.mkdtempSync(path.join(os.tmpdir(), 'robofish-verify-'))
 const modules = ['navigation', 'collection', 'worldLayout', 'movement', 'vision', 'detection', 'visionNavigation', 'waterQuality', 'missionLog', 'missionReport']
 const load = name => require(path.join(out, `${name}.js`))
 try {
-  execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '--ignoreConfig', '--strict', '--skipLibCheck', '--target', 'ES2022', '--module', 'commonjs', '--moduleResolution', 'bundler', '--outDir', out, '--noEmitOnError', ...modules.map(name => path.join(root, 'src', `${name}.ts`))], { cwd: root, stdio: 'inherit' })
+  execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), ...(Number(require('typescript').versionMajorMinor.split('.')[0]) >= 6 ? ['--ignoreConfig', '--moduleResolution', 'bundler', '--rootDir', path.resolve(__dirname, '../src')] : []), '--strict', '--skipLibCheck', '--target', 'ES2022', '--module', 'commonjs', '--outDir', out, '--noEmitOnError', ...modules.map(name => path.join(root, 'src', `${name}.ts`))], { cwd: root, stdio: 'inherit' })
   const { Collector } = load('collection')
   const { Navigator, safe, segmentSafe } = load('navigation')
   const { generateWorld } = load('worldLayout')

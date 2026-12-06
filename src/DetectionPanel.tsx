@@ -55,7 +55,8 @@ export default function DetectionPanel({source,live,frame,onEvidence}:Props) {
     const timer=window.setInterval(()=>{
       const current=options.current
       const image=current.photo||source.current
-      if(!ready||busy||failed||!ctx||!snap||!image||(!current.photo&&!current.live))return
+      // No new inference work while the page is hidden; resume on the next tick.
+      if(document.hidden||!ready||busy||failed||!ctx||!snap||!image||(!current.photo&&!current.live))return
       if(current.photo && current.photo===lastPhoto && current.threshold===lastThreshold)return
       try {
         const w=image.width,h=image.height

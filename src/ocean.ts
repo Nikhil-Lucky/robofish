@@ -442,10 +442,14 @@ export function createOcean(
     const w = Math.max(1, host.clientWidth)
     const h = Math.max(1, host.clientHeight)
     const ratio = renderBudget.pixelRatio(w,h,window.devicePixelRatio || 1,window.innerWidth < 760)
-    renderer.setPixelRatio(ratio)
-    renderer.setSize(w, h)
-    camera.aspect = w / h
-    camera.updateProjectionMatrix()
+    // ResizeObserver can fire without a real size change. Avoid reallocating
+    // the WebGL drawing buffer unnecessarily; retain the original sharp DPR.
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
+    if (renderer.domElement.style.width !== `${w}px` || renderer.domElement.style.height !== `${h}px`) renderer.setSize(w, h)
+    if (camera.aspect !== w / h) {
+      camera.aspect = w / h
+      camera.updateProjectionMatrix()
+    }
   }
   const observer = new ResizeObserver(resize)
   observer.observe(host)
@@ -579,6 +583,9 @@ export function createOcean(
 
     if (s.reset !== reset) {
       reset = s.reset
+      lastCapture = -Infinity
+      lastOnboardView = undefined
+      hasFrame = false
       fish.position.set(0, CRUISE_Y, 2.6)
       fish.rotation.y = Math.PI / 2
       stops = 0
@@ -878,6 +885,8 @@ export function createOcean(
     scene.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose() })
     materials.forEach((m) => m.dispose())
     renderer.dispose()
+    // Each environment owns its renderer; release the old GPU context on switch.
+    renderer.forceContextLoss()
     renderer.domElement.remove()
   }
 }

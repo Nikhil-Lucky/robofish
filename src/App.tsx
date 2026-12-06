@@ -198,6 +198,12 @@ function App() {
     setView('orbit')
     setMode('manual')
     setCameraEnabled(true)
+    frameReady.current = false
+    lastStats.current = -Infinity
+    setCameraReady(false)
+    setVisionStats(null)
+    setVisionError(false)
+    setOnboardView('forward')
     changeVision(defaultVision)
     setCameraView('enhanced')
     setTelemetry(initial)
