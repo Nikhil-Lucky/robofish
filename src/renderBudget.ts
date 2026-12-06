@@ -1,26 +1,26 @@
-// Hysteresis: sustained slow frames reduce pixel cost, sustained fast frames restore it.
+// Preserve Update 25's sharp main canvas. Adapt only secondary-camera cadence.
 export class RenderBudget {
-  scale = 1
   private average = 16.7
-  private frames = 0
+  private samples = 0
   private lastChange = -Infinity
+  private interval = 125
   observe(ms: number, now: number) {
-    if (!Number.isFinite(ms) || ms <= 0 || ms > 250) return false
+    if (!Number.isFinite(ms) || ms <= 0 || ms > 250) return
     this.average += (ms - this.average) * .045
-    this.frames++
-    if (this.frames < 55 || now - this.lastChange < 3000) return false
-    let next = this.scale
-    if (this.average > 24) next = Math.max(.60, this.scale - .15)
-    else if (this.average < 17.8) next = Math.min(1, this.scale + .10)
-    if (Math.abs(next - this.scale) < .001) return false
-    this.scale = Math.round(next * 100) / 100
-    this.frames = 0
-    this.lastChange = now
-    return true
+    this.samples++
+    if (this.samples < 40 || now - this.lastChange < 2500) return
+    const next = this.average > 36 ? 333.34 : this.average > 23 ? 200 : this.average < 19 ? 125 : this.interval
+    if (next !== this.interval) {
+      this.interval = next
+      this.samples = 0
+      this.lastChange = now
+    }
   }
   pixelRatio(width: number, height: number, dpr: number, mobile: boolean) {
-    const base = Math.min(dpr, mobile ? 1 : 1.25, Math.sqrt(1_100_000 / Math.max(1,width*height)))
-    return Math.max(.25, base * this.scale)
+    return Math.min(dpr || 1, mobile ? 1.25 : 1.7, Math.sqrt(2_100_000 / Math.max(1,width*height)))
+  }
+  captureInterval(running: boolean, collecting: boolean) {
+    // First frame and changes of camera view are handled immediately by ocean.ts.
+    return running || collecting ? this.interval : Math.max(333.34, this.interval)
   }
 }
-export function cameraCaptureInterval(scale: number) { return scale < .85 ? 250 : 166.7 }

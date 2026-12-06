@@ -457,15 +457,15 @@ function App() {
                 <h2>Onboard camera</h2>
                 <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
               </div>
-              <canvas ref={capturedFeed} width={480} height={270} hidden aria-hidden="true"/>
+              <canvas ref={capturedFeed} width={640} height={360} hidden aria-hidden="true"/>
               <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
                 <div className="camera-screen" hidden={cameraView === 'enhanced'}>
-                  <canvas ref={feed} width={480} height={270} aria-label="Raw underwater camera frame" />
+                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
                   {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
                   <span className="camera-label">{vision.blur>0?`RAW - BLUR ${vision.blur}`:'RAW'}</span>
                 </div>
                 <div className="camera-screen" hidden={cameraView === 'raw'}>
-                  <canvas ref={enhancedFeed} width={480} height={270} aria-label="Enhanced underwater camera frame" />
+                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
                   {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
                   <span className="camera-label">ENHANCED</span>
                 </div>
@@ -475,7 +475,7 @@ function App() {
                   <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
                 ))}
               </div>
-              <div className="camera-meta"><span>480 × 270 · Adaptive feed</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '-'}</span></div>
+              <div className="camera-meta"><span>640 × 360 · Adaptive feed</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '-'}</span></div>
               <div className="camera-actions">
                 <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
                 <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>

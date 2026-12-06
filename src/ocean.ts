@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { environments, type EnvironmentId } from './environments'
 import { createReefLighting } from './reefLighting'
-import { RenderBudget, cameraCaptureInterval } from './renderBudget'
+import { RenderBudget } from './renderBudget'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { DOCK, PowerManager } from './power'
@@ -189,7 +189,7 @@ export function createOcean(
   const reefGeometries = [...templates.values(), ...attachedTemplates.values()]
   // Spatially grouped instances retain culling while reducing draw submissions.
   for (const patch of habitat) {
-    const key = `${patch.kind}:${patch.variant}:${Math.floor(patch.x/32)}:${Math.floor(patch.z/32)}`
+    const key = `${patch.kind}:${patch.variant}:${Math.floor((patch.x+32)/64)}:${Math.floor((patch.z+32)/64)}`
     const batch = habitatBatches.get(key) ?? []
     batch.push(patch)
     habitatBatches.set(key, batch)
@@ -509,17 +509,18 @@ export function createOcean(
   const collectionAnchor = new THREE.Vector3()
   const localPickup = new THREE.Vector3()
   const viewport = new THREE.Vector4()
+  const captureScissor = new THREE.Vector4()
   const bufferSize = new THREE.Vector2()
   const renderSize = new THREE.Vector2()
   let lastCapture = -Infinity
   let hasFrame = false
   let lastOnboardView: OnboardView | undefined
 
-  function captureCamera(now: number) {
+  function captureCamera(now: number, running: boolean) {
     const pickup = collector.active
     const onboardView: OnboardView = pickup ? 'collection' : 'forward'
     // Switch immediately when collection begins or ends, even between regular frames.
-    if (onboardView === lastOnboardView && now - lastCapture < cameraCaptureInterval(renderBudget.scale)) return
+    if (onboardView === lastOnboardView && now - lastCapture < renderBudget.captureInterval(running, Boolean(pickup))) return
     lastCapture = now
     renderer.getSize(renderSize)
     renderer.getDrawingBufferSize(bufferSize)
@@ -548,7 +549,11 @@ export function createOcean(
       onboardCamera.position.copy(fish.localToWorld(cameraNose.set(0, .05, 1.92)))
       onboardCamera.lookAt(fish.localToWorld(cameraAim.set(0, -1.15, 5.4)))
     }
+    renderer.getScissor(captureScissor)
+    const wasScissor = renderer.getScissorTest()
     renderer.setViewport(0, 0, width, height)
+    renderer.setScissor(0, 0, width, height)
+    renderer.setScissorTest(true)
     try {
       renderer.render(scene, onboardCamera)
       feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
@@ -557,14 +562,17 @@ export function createOcean(
       if (!hasFrame) { hasFrame = true; onFirstFrame() }
     } finally {
       renderer.setViewport(viewport)
+      renderer.setScissor(captureScissor)
+      renderer.setScissorTest(wasScissor)
     }
   }
 
+  let lastPlantUpdate = -Infinity
   function animate(now: number) {
     const frameMs = now - last
     const dt = Math.min(Math.max(0, frameMs / 1000), .05)
     last = now
-    if (renderBudget.observe(frameMs, now)) resize()
+    renderBudget.observe(frameMs, now)
     elapsed += dt
     reportClock += dt
     const s = read()
@@ -793,9 +801,12 @@ export function createOcean(
 
     // Ambient sway continues before Start, just like the marine fish animation.
     const ambientCurrent=waterCurrent(elapsed,s.currentStrength??DEFAULT_CURRENT)
-    for (const {mesh: plant,patches} of plants) {
-      patches.forEach((patch,index)=>plant.setMatrixAt(index,plantMatrix(patch,elapsed,ambientCurrent.x,ambientCurrent.z)))
-      plant.instanceMatrix.needsUpdate=true
+    if (now-lastPlantUpdate >= 32) {
+      lastPlantUpdate=now
+      for (const {mesh: plant,patches} of plants) {
+        patches.forEach((patch,index)=>plant.setMatrixAt(index,plantMatrix(patch,elapsed,ambientCurrent.x,ambientCurrent.z)))
+        plant.instanceMatrix.needsUpdate=true
+      }
     }
 
     if (s.running && current.speed > 0) {
@@ -841,7 +852,7 @@ export function createOcean(
     }
 
     controls.update()
-    if (s.cameraEnabled) captureCamera(now)
+    if (s.cameraEnabled) captureCamera(now, s.running)
     renderer.render(scene, camera)
     frame = requestAnimationFrame(animate)
   }

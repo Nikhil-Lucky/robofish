@@ -1,48 +1,26 @@
 import * as THREE from 'three'
+import { REEF_NOISE_SIZE, reefNoiseLattice } from './reefNoise'
 
 type ReefSurface = 'stone' | 'coral' | 'plant' | 'sand'
 
 // All detail is evaluated on real world-space geometry. No screenshot or backdrop.
-// Tileable lookup textures replace repeated 3D hash/FBM evaluations per fragment.
-function detailTexture() {
-  const size=256, data=new Uint8Array(size*size*4)
-  let seed=17213
-  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
-  const grids=[8,32,128].map(n=>({n,values:Float32Array.from({length:n*n},random)}))
-  function sample(grid: typeof grids[number],u:number,v:number) {
-    const n=grid.n,x=u*n,y=v*n,i=Math.floor(x),j=Math.floor(y)
-    const a=x-i,b=y-j,fx=a*a*(3-2*a),fy=b*b*(3-2*b)
-    const get=(xx:number,yy:number)=>grid.values[((yy+n)%n)*n+(xx+n)%n]
-    return (get(i,j)*(1-fx)+get(i+1,j)*fx)*(1-fy)+(get(i,j+1)*(1-fx)+get(i+1,j+1)*fx)*fy
-  }
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++) {
-    const u=x/size,v=y/size,k=(y*size+x)*4
-    const low=sample(grids[0],u,v),mid=sample(grids[1],u,v),fine=sample(grids[2],u,v)
-    data[k]=Math.round((low*.6+mid*.3+fine*.1)*255)
-    data[k+1]=Math.round((mid*.55+fine*.45)*255)
-    data[k+2]=Math.round(fine*255)
-    const a=Math.abs(Math.sin(2*Math.PI*(u*5+.34*Math.sin(v*6*Math.PI))))
-    const b=Math.abs(Math.sin(2*Math.PI*(v*5+.31*Math.cos(u*6*Math.PI))))
-    data[k+3]=Math.round(Math.pow(1-Math.min(a,b),9)*255)
-  }
-  const texture=new THREE.DataTexture(data,size,size,THREE.RGBAFormat)
-  texture.wrapS=texture.wrapT=THREE.RepeatWrapping
-  texture.generateMipmaps=true
-  texture.minFilter=THREE.LinearMipmapLinearFilter
-  texture.magFilter=THREE.LinearFilter
-  texture.needsUpdate=true
-  return texture
-}
 const noiseGLSL = `
-uniform sampler2D rfDetail;
-vec4 rfSample(vec3 p) { return texture2D(rfDetail, p.xz + p.y * vec2(.37,.61)); }
-float rfNoise(vec3 p) { return rfSample(p*.087).b; }
-float rfFbm(vec3 p) { return rfSample(p*.087).r; }
+uniform highp sampler3D rfNoiseVolume;
+float rfNoise(vec3 p) {
+  vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  // Repeat wrapping supplies adjacent cells at the lattice boundary.
+  return texture(rfNoiseVolume,(i+f+.5)/64.0).r;
+}
+float rfFbm(vec3 p) {
+  return .57*rfNoise(p)+.28*rfNoise(p*2.07+17.0)+.15*rfNoise(p*4.19+9.0);
+}
 float rfCaustic(vec2 p,float t) {
-  vec2 q=p*.15;
-  float a=texture2D(rfDetail,q+vec2(t*.018,-t*.012)).a;
-  float b=texture2D(rfDetail,q*1.17+vec2(-t*.011,t*.015)).a;
-  return .67*a+.33*b;
+  // Intersect two warped families of wavefronts to create moving light networks.
+  vec2 q=p*.91;
+  q+=.28*vec2(sin(q.y*2.3+t*.7),cos(q.x*2.1-t*.53));
+  float a=abs(sin(q.x*2.2+sin(q.y*1.8+t*.41)*1.2+t*.38));
+  float b=abs(sin(q.y*2.5+sin(q.x*1.7-t*.37)*1.3-t*.32));
+  return pow(1.0-min(a,b),12.0)*(.55+.45*max(a,b));
 }
 `
 
@@ -56,7 +34,14 @@ rfWorld = (modelMatrix * rfPosition).xyz;
 
 export function createReefLighting(scene: THREE.Scene, waterY: number) {
   const time = { value: 0 }, water = { value: waterY }, clarity = { value: .85 }
-  const detail = { value: detailTexture() }
+  const volume = new THREE.Data3DTexture(reefNoiseLattice(), REEF_NOISE_SIZE, REEF_NOISE_SIZE, REEF_NOISE_SIZE)
+  volume.format=THREE.RedFormat
+  volume.type=THREE.UnsignedByteType
+  volume.wrapS=volume.wrapT=volume.wrapR=THREE.RepeatWrapping
+  volume.minFilter=volume.magFilter=THREE.LinearFilter
+  volume.unpackAlignment=1
+  volume.needsUpdate=true
+  const noiseUniform={value:volume}
   const surfaceDetail: Record<ReefSurface, string> = {
     stone: `
       float macro=rfFbm(rfWorld*.79), grain=rfFbm(rfWorld*12.0);
@@ -90,7 +75,7 @@ export function createReefLighting(scene: THREE.Scene, waterY: number) {
   }
   function decorate(material: THREE.MeshStandardMaterial, type: ReefSurface) {
     material.onBeforeCompile = shader => {
-      shader.uniforms.rfTime=time; shader.uniforms.rfWater=water; shader.uniforms.rfClarity=clarity; shader.uniforms.rfDetail=detail
+      shader.uniforms.rfNoiseVolume=noiseUniform; shader.uniforms.rfTime=time; shader.uniforms.rfWater=water; shader.uniforms.rfClarity=clarity
       shader.vertexShader='varying vec3 rfWorld;\n'+shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n'+worldVertex)
       shader.fragmentShader='varying vec3 rfWorld;\nuniform float rfTime,rfWater,rfClarity;\n'+noiseGLSL+shader.fragmentShader
       shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
@@ -108,12 +93,12 @@ export function createReefLighting(scene: THREE.Scene, waterY: number) {
         if(abs(rfDet)>1e-8) normal=normalize(abs(rfDet)*normal-rfGradient);
       `)
     }
-    material.customProgramCacheKey=()=>`robofish-reef-v2-${type}`
+    material.customProgramCacheKey=()=>`robofish-reef-v3-sharp-${type}`
     return material
   }
   const surfaceMaterial=new THREE.MeshBasicMaterial({color:0x69c9d9,transparent:true,opacity:.16,side:THREE.DoubleSide,depthWrite:false})
   surfaceMaterial.onBeforeCompile=shader=>{
-    shader.uniforms.rfTime=time; shader.uniforms.rfDetail=detail
+    shader.uniforms.rfNoiseVolume=noiseUniform; shader.uniforms.rfTime=time
     shader.vertexShader='varying vec3 rfWorld;\n'+shader.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\n'+worldVertex)
     shader.fragmentShader='varying vec3 rfWorld;\nuniform float rfTime;\n'+noiseGLSL+shader.fragmentShader
     shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
@@ -123,7 +108,7 @@ export function createReefLighting(scene: THREE.Scene, waterY: number) {
       diffuseColor.a *= .26+w*1.65;
     `)
   }
-  surfaceMaterial.customProgramCacheKey=()=> 'robofish-water-surface-v2'
+  surfaceMaterial.customProgramCacheKey=()=> 'robofish-water-surface-v3-sharp'
 
   // Soft, camera-independent 3D light volumes below the water surface.
   const rayMaterial=new THREE.ShaderMaterial({
@@ -142,9 +127,9 @@ export function createReefLighting(scene: THREE.Scene, waterY: number) {
   const rayGeometry=new THREE.ConeGeometry(1,1,20,1,true)
   const rays=new THREE.Group()
   const direction=new THREE.Vector3(.23,1,.12).normalize()
-  for(let i=0;i<4;i++) {
+  for(let i=0;i<9;i++) {
     const ray=new THREE.Mesh(rayGeometry,rayMaterial)
-    const x=-12+(i%2)*24,z=-12+Math.floor(i/2)*24
+    const x=-22+(i%3)*14.5,z=-22+Math.floor(i/3)*18.0
     ray.position.set(x,waterY*.50,z)
     ray.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),direction)
     ray.scale.set(2.0+(i%3)*.63,waterY*.96,2.0+(i%3)*.63)
@@ -153,5 +138,5 @@ export function createReefLighting(scene: THREE.Scene, waterY: number) {
   }
   scene.add(rays)
   function update(seconds:number,visibility:number) {time.value=seconds;clarity.value=Math.max(0,Math.min(1,visibility/100))}
-  return {decorate,surfaceMaterial,update,dispose:()=>detail.value.dispose()}
+  return {decorate,surfaceMaterial,update,dispose:()=>volume.dispose()}
 }
