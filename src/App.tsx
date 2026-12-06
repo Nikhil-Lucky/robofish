@@ -530,9 +530,21 @@ function App() {
             <strong>RoboFish - 5th Semester PBL Project</strong>
             <span>Dayananda Sagar Academy of Technology and Management (DSATM)</span>
             <span>Department of CSE (Artificial Intelligence) - Computer Vision (BCA506)</span>
+            <span className="footer-meta">Academic term · 5th Semester</span>
           </div>
-          <div className="footer-team"><strong>Team members</strong><span>Nikhil K</span><span>Suhas PR</span><span>Sunay Venkatesh Naik</span><span>Syed Masood Ahmed</span></div>
-          <div className="footer-links"><a href="https://github.com/Nikhil-Lucky/robofish" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/></svg> GitHub repository</a><span>Software simulation - virtual sensors</span></div>
+          <div className="footer-team">
+            <strong>Team members</strong>
+            <span>Nikhil K</span>
+            <span>Suhas PR</span>
+            <span>Sunay Venkatesh Naik</span>
+            <span>Syed Masood Ahmed</span>
+          </div>
+          <div className="footer-links">
+            <strong>Project links</strong>
+            <a href="https://github.com/Nikhil-Lucky/robofish" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16"/></svg> GitHub repository</a>
+            <span className="footer-meta">Project timeline · December 2026</span>
+            <span className="footer-meta">Software simulation · virtual sensors</span>
+          </div>
         </footer>
       </main>
     </div>
