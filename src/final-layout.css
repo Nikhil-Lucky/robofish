@@ -75,3 +75,58 @@
   .app-shell .metric strong { font-size:23px; }
   .app-shell .workspace,.app-shell .hero-main,.app-shell .hero-grid { gap:10px; }
 }
+
+/* Update 20A: natural-height card stacks, not stretched grid rows. */
+.compact-workspace {
+  display:grid;
+  grid-template-columns:minmax(0, 2fr) minmax(300px, 1fr);
+  gap:14px;
+  align-items:start;
+}
+.dashboard-main-stack,.dashboard-side-stack,.dashboard-card-stack,.dashboard-side-details {
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  min-width:0;
+}
+.dashboard-main-details {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;min-width:0;}
+.compact-workspace .hero-main,.compact-workspace .hero-controls,.compact-workspace .hero-side {align-items:start;align-content:start;}
+.compact-workspace .hero-side {grid-template-columns:minmax(0,1fr);}
+.compact-workspace .hero-controls .cruise-hint {min-height:0;}
+.compact-workspace .panel {height:auto;min-height:0;align-self:stretch;}
+.compact-workspace .hero-controls > .panel,.compact-workspace .hero-side > .panel {align-self:start;}
+.compact-workspace .panel-head {min-height:48px;padding:12px 14px;}
+.compact-workspace .control-body {padding:0 14px 14px;}
+.compact-workspace .movement-panel .control-body {padding-top:2px;}
+.compact-workspace .nav-map svg {max-height:280px;}
+.compact-workspace .nav-target strong {overflow-wrap:anywhere;}
+.compact-workspace .vision-frames {gap:6px;}
+.compact-workspace .vision-tabs {padding:12px 13px 0;}
+.compact-workspace .camera-meta {padding-top:12px;}
+.mission-actions {display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:0 0 auto;}
+.mission-dock {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:10px 14px;border:1px solid #385762;border-radius:9px;background:#132d37;color:#a1f4e6;font-size:13px;font-weight:650;white-space:nowrap;}
+.mission-dock svg {width:19px;height:19px;flex:none;}
+.mission-dock:disabled {opacity:.55;cursor:not-allowed;}
+@media(hover:hover) {.mission-dock:not(:disabled):hover {background:#1a4147;border-color:#72c7ba;}}
+@media(max-width:1024px) {
+  .compact-workspace {grid-template-columns:minmax(0,1fr);}
+  .dashboard-main-stack,.dashboard-side-stack {display:contents;}
+  .compact-workspace .hero-main {order:1;}
+  .compact-workspace .hero-side {order:2;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .dashboard-main-details {order:3;}
+  .dashboard-side-details {order:4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;}
+  .dashboard-side-details > .panel {align-self:start;}
+}
+@media(max-width:760px) {
+  .compact-workspace,.dashboard-main-details,.dashboard-side-details,.dashboard-card-stack {gap:12px;grid-template-columns:minmax(0,1fr);}
+  .compact-workspace .hero-side {grid-template-columns:minmax(0,1fr);}
+  .app-shell .mission-intro {flex-wrap:wrap;}
+  .mission-actions {gap:6px;margin-left:auto;max-width:100%;}
+  .mission-dock {padding:7px 9px;font-size:12px;gap:5px;}
+  .mission-dock svg {width:16px;height:16px;}
+}
+@media(max-width:480px) {
+  .app-shell .mission-intro {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
+  .mission-actions {margin-left:0;justify-content:flex-end;}
+  .mission-actions button {flex:1;min-width:0;white-space:normal;line-height:1.2;}
+}

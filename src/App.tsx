@@ -9,7 +9,7 @@ import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
 import NavigationPanel from './NavigationPanel'
 import CollectionPanel from './CollectionPanel'
-import PowerPanel from './PowerPanel'
+import './power.css'
 import WaterQualityPanel from './WaterQualityPanel'
 import './collection.css'
 import './App.css'
@@ -244,6 +244,11 @@ function App() {
     waterSamples: telemetry.waterSamples, missionLog: telemetry.missionLog, power: telemetry.power,
   }
   const hasMissionData = Boolean(telemetry.missionLog?.samples.length)
+  const powerState = telemetry.power?.state ?? 'Operating'
+  const remaining = sceneCounts.waste - (telemetry.collection?.collected.length ?? 0)
+  const canResume = powerState === 'Docked' && telemetry.power?.ready === true && remaining > 0 && telemetry.power.reason !== 'Mission complete'
+  const dockActionLabel = canResume ? 'Resume mission' : powerState === 'Operating' ? 'Return to dock' : powerState === 'Docked' && telemetry.power?.ready ? 'Docked' : powerState
+  const dockActionEnabled = running && (powerState === 'Operating' || canResume)
 
   return (
     <div className="app-shell">
@@ -275,10 +280,16 @@ function App() {
       <main>
         <section className="intro mission-intro">
           <h1>Mission Control</h1>
+          <div className="mission-actions">
+            <button type="button" className="mission-dock" disabled={!dockActionEnabled} onClick={() => { clearInputs(); if (canResume) setResumeRequest(n => n + 1); else if (powerState === 'Operating') setDockRequest(n => n + 1) }} title={!running ? 'Start or resume the simulation first' : dockActionLabel}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{canResume ? <path d="m9 5 11 7-11 7V5Z"/> : <path d="M3 10 12 3l9 7M5 9v11h14V9M9 20v-7h6v7"/>}</svg>
+              <span>{dockActionLabel}</span>
+            </button>
           <button className="mission-export" disabled={!hasMissionData} onClick={() => downloadMissionReport(reportData, 'csv')} title={hasMissionData ? 'Download complete mission CSV' : 'Start the simulation to record mission data'}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>
             Export data
           </button>
+          </div>
         </section>
 
         <section className="metrics" aria-label="Simulation telemetry">
@@ -295,8 +306,8 @@ function App() {
           ))}
         </section>
 
-        <div className="workspace">
-          <div className="hero-grid">
+        <div className="workspace compact-workspace">
+          <div className="dashboard-main-stack">
             <div className="hero-main">
             <section className="panel simulation hero-panel">
               <div className="panel-head">
@@ -392,6 +403,25 @@ function App() {
 
             </div>
             </div>
+            <div className="dashboard-main-details">
+              <div className="dashboard-card-stack">
+                <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
+                <section className="panel control collision-panel">
+              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
+              <div className="control-body safety">
+                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
+                <span>Safety stops <strong>{telemetry.stops}</strong></span>
+                <p className="hint">Simulated proximity and collision checks.</p>
+              </div>
+            </section>
+              </div>
+              <div className="dashboard-card-stack">
+                <StableWaterQualityPanel samples={telemetry.waterSamples} />
+                <MissionReportPanel data={reportData} />
+              </div>
+            </div>
+          </div>
+          <div className="dashboard-side-stack">
             <div className="hero-side">
             <section className="panel camera-panel full-span-mobile">
               <div className="panel-head">
@@ -423,25 +453,11 @@ function App() {
                 <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
             </section>
-            <PowerPanel data={telemetry.power} running={running} onReturn={()=>{clearInputs();setDockRequest(n=>n+1)}} onResume={()=>{clearInputs();setResumeRequest(n=>n+1)}} remaining={sceneCounts.waste-(telemetry.collection?.collected.length??0)} />
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
             </div>
-          </div>
-
-          <div className="support-grid final-support">
-            <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
-            <StableWaterQualityPanel samples={telemetry.waterSamples} />
-            <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
-            <section className="panel control collision-panel">
-              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
-              <div className="control-body safety">
-                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
-                <span>Safety stops <strong>{telemetry.stops}</strong></span>
-                <p className="hint">Simulated proximity and collision checks.</p>
-              </div>
-            </section>
-            <MissionReportPanel data={reportData} />
-            <section className="panel vision-panel">
+            <div className="dashboard-side-details">
+              <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
+              <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
               <div className="control-body">
                 <div className="vision-options">
@@ -470,7 +486,7 @@ function App() {
                 <button className="vision-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
               </div>
             </section>
-
+            </div>
           </div>
         </div>
 
