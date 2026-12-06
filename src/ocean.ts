@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { DOCK, PowerManager } from './power'
-import { DockMechanism, RISER, RISER_HEIGHTS } from './dockMechanism'
+import { DockMechanism, RISER, RISER_HEIGHTS, RISER_OUTLET_Y, WATER_SURFACE_Y } from './dockMechanism'
 import { createIndustrialDock } from './industrialDock'
 import type { PowerSnapshot, ReturnReason } from './power'
 import { Collector, STORAGE_CAPACITY } from './collection'
@@ -27,7 +27,7 @@ export type Telemetry = { depth: number; speed: number; clearance: number | null
 export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
-const NAV_DEPTH = 12
+const NAV_DEPTH = WATER_SURFACE_Y
 const CRUISE_Y = 2.8
 
 export function createOcean(
@@ -716,8 +716,8 @@ export function createOcean(
     if (view === 'follow') {
       if (power.atDock || attachment.latch > 0) {
         // Follow view smoothly opens up to show the complete service station.
-        offset.set(DOCK.x+10, 8.8, DOCK.z+12)
-        ahead.set(DOCK.x-1.5, 4.6, DOCK.z)
+        offset.set(DOCK.x+17, RISER_OUTLET_Y*.64, DOCK.z+19)
+        ahead.set(DOCK.x-1.5, RISER_OUTLET_Y*.50, DOCK.z)
       } else {
         offset.set(0, 3.4, -7.8).applyQuaternion(fish.quaternion).add(fish.position)
         ahead.set(0, 0, 3.6).applyQuaternion(fish.quaternion).add(fish.position)

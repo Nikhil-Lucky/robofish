@@ -4,7 +4,10 @@ import { wrapAngle } from './navigation'
 // The station is low enough to pass beneath a swimming robot. Its tall riser
 // is a separate obstacle, shared by the renderer and navigation safety checks.
 export const RISER = { x: DOCK.x - 3.8, z: DOCK.z, radius: .85 }
-export const RISER_HEIGHTS = Array.from({length: 12}, (_, i) => i + .5)
+export const WATER_SURFACE_Y = 12
+export const RISER_BASE_Y = .7
+export const RISER_OUTLET_Y = WATER_SURFACE_Y + 5
+export const RISER_HEIGHTS = Array.from({length: Math.ceil(RISER_OUTLET_Y)}, (_, i) => i + .5)
 export const DOCK_HEADING = 0
 export const LATCH_SECONDS = .65
 export const DOCK_TURN_RATE = 2.2
@@ -29,7 +32,7 @@ const transferPath = [
   {x: DOCK.x, y: DOCK.y-.85, z: DOCK.z-.12},
   {x: DOCK.x, y: 1.05, z: DOCK.z-.12},
   {x: RISER.x, y: 1.05, z: RISER.z},
-  {x: RISER.x, y: 12.8, z: RISER.z},
+  {x: RISER.x, y: RISER_OUTLET_Y, z: RISER.z},
 ]
 const lengths = transferPath.slice(1).map((p,i) => Math.hypot(p.x-transferPath[i].x,p.y-transferPath[i].y,p.z-transferPath[i].z))
 const totalLength = lengths.reduce((a,b)=>a+b,0)

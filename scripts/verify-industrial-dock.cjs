@@ -10,12 +10,17 @@ try {
   const load = n=>require(path.join(out,n+'.js'))
   const {PowerManager,DOCK}=load('power'); const {Collector,STORAGE_CAPACITY}=load('collection')
   const {Navigator,segmentSafe}=load('navigation');const {generateWorld}=load('worldLayout');const {createMissionReport,missionCsv}=load('missionReport')
-  const {DockMechanism,RISER,RISER_HEIGHTS,cargoTransfer}=load('dockMechanism')
+  const {DockMechanism,RISER,RISER_HEIGHTS,RISER_BASE_Y,RISER_OUTLET_Y,WATER_SURFACE_Y,cargoTransfer}=load('dockMechanism')
+  assert.equal(WATER_SURFACE_Y,12);assert(RISER_BASE_Y<WATER_SURFACE_Y);assert(RISER_OUTLET_Y>=WATER_SURFACE_Y+5);assert(RISER_HEIGHTS.at(-1)>=RISER_OUTLET_Y-.5);
+  const samples=Array.from({length:100},(_,i)=>cargoTransfer(0,1,i*.0048)).filter(Boolean);
+  assert(samples.some(p=>p.y<WATER_SURFACE_Y));assert(samples.some(p=>p.y>WATER_SURFACE_Y));assert(samples.at(-1).y>WATER_SURFACE_Y+4);
+  assert(samples.every(p=>p.y<=RISER_OUTLET_Y));
+  console.log('PASS extended riser and waste path cross the waterline and reach the above-water outlet');
   const dt=.05
   const latch=new DockMechanism();let angle=Math.PI;let frame;
   for(let i=0;i<100;i++){frame=latch.update(dt,true,angle);angle=frame.heading;if(frame.locked)break}
   assert(frame.locked);assert(Math.abs(Math.sin(angle))<1e-6);assert.equal(latch.update(0,false,angle).latch,1);assert(!latch.update(dt,false,angle).locked);for(let i=0;i<20;i++)frame=latch.update(dt,false,angle);assert.equal(frame.latch,0);latch.reset();
-  for(let i=0;i<12;i++){assert.equal(cargoTransfer(i,12,-.1),null);assert.equal(cargoTransfer(i,12,1),null);const start=.52*i/11;const first=cargoTransfer(i,12,start+.00001),last=cargoTransfer(i,12,start+.47999);assert(first&&last);assert(Math.abs(first.x-DOCK.x)<.01);assert(last.y>12.7);assert(Math.abs(last.x-RISER.x)<.01)}
+  for(let i=0;i<12;i++){assert.equal(cargoTransfer(i,12,-.1),null);assert.equal(cargoTransfer(i,12,1),null);const start=.52*i/11;const first=cargoTransfer(i,12,start+.00001),last=cargoTransfer(i,12,start+.47999);assert(first&&last);assert(Math.abs(first.x-DOCK.x)<.01);assert(last.y>RISER_OUTLET_Y-.02);assert(Math.abs(last.x-RISER.x)<.01)}
   console.log('PASS cradle alignment, latch, paused release, staggered cargo travel to surface')
   const cargo=new Collector(1), pwr=new PowerManager(), item={x:0,z:1,id:1,label:'Bottle'}
   assert(cargo.begin(item));assert(cargo.advance(3));assert(cargo.full);assert(!cargo.begin({...item,id:2}));assert(pwr.request('Manual request',[]));pwr.update(DOCK,0,dt)

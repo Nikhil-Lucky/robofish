@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { DOCK } from './power'
 import type { PowerSnapshot } from './power'
-import { cargoTransfer, RISER } from './dockMechanism'
+import { cargoTransfer, RISER, RISER_BASE_Y, RISER_OUTLET_Y, WATER_SURFACE_Y } from './dockMechanism'
 
 export function createIndustrialDock(scene: THREE.Scene, litter: readonly THREE.Group[]) {
   const group = new THREE.Group()
@@ -55,12 +55,28 @@ export function createIndustrialDock(scene: THREE.Scene, litter: readonly THREE.
   const horizontal=part(new THREE.CylinderGeometry(.36,.36,3.8,24,1,true),glass,px/2,1.05,-.06)
   horizontal.rotation.z=Math.PI/2
   for (const x of [-.55,-1.2,-2,-2.8,-3.45]) part(new THREE.TorusGeometry(.37,.045,8,24),trim,x,1.05,-.06).rotation.y=Math.PI/2
-  // The pipe runs through the water surface to a small collection outlet.
-  part(new THREE.CylinderGeometry(.52,.52,12.1,32,1,true),glass,px,6.75,0)
-  for(let y=.9;y<=12.6;y+=1.3) part(new THREE.TorusGeometry(.54,.065,8,24),trim,px,y,0).rotation.x=Math.PI/2
-  for(const x of [-.55,.55]) box(.06,11.7,.08,metal,px+x,6.75,0)
-  part(new THREE.CylinderGeometry(.71,.66,.28,32),amber,px,12.52,0)
-  part(new THREE.CylinderGeometry(.62,.62,.35,32,1,true),metal,px,12.83,0)
+  // Continuous translucent riser from the seabed intake to a raised surface outlet.
+  const pipeHeight=RISER_OUTLET_Y-RISER_BASE_Y
+  const pipeCenter=(RISER_BASE_Y+RISER_OUTLET_Y)/2
+  part(new THREE.CylinderGeometry(.52,.52,pipeHeight,32,1,true),glass,px,pipeCenter,0)
+  for(let y=.9;y<RISER_OUTLET_Y-.25;y+=1.3) part(new THREE.TorusGeometry(.54,.065,8,24),trim,px,y,0).rotation.x=Math.PI/2
+  for(const x of [-.55,.55]) box(.06,pipeHeight,.08,metal,px+x,pipeCenter,0)
+  // Surface collar and ripples mark the actual waterline; the riser continues above it.
+  const waterline = new THREE.Group()
+  waterline.position.set(px,WATER_SURFACE_Y,0)
+  group.add(waterline)
+  part(new THREE.TorusGeometry(.72,.11,12,32),amber,0,0,0,waterline).rotation.x=Math.PI/2
+  const rippleMat=new THREE.MeshBasicMaterial({color:0x97e4ed,transparent:true,opacity:.48,side:THREE.DoubleSide,depthWrite:false})
+  const ripples=[1.25,2.1,3.0].map(radius=>{
+    const m=part(new THREE.RingGeometry(radius-.035,radius+.035,48),rippleMat,0,.018,0,waterline)
+    m.rotation.x=-Math.PI/2
+    return m
+  })
+  // Bright raised receiver with an open mouth and contrasting safety bands.
+  part(new THREE.CylinderGeometry(.72,.66,.27,32),amber,px,RISER_OUTLET_Y-.44,0)
+  part(new THREE.CylinderGeometry(.78,.52,.65,32,1,true),metal,px,RISER_OUTLET_Y-.13,0)
+  part(new THREE.TorusGeometry(.79,.09,12,32),amber,px,RISER_OUTLET_Y+.195,0).rotation.x=Math.PI/2
+  part(new THREE.TorusGeometry(.57,.045,8,32),guide,px,RISER_OUTLET_Y-.27,0).rotation.x=Math.PI/2
   const ring=part(new THREE.TorusGeometry(.74,.065,8,32),charge,0,.73,0)
   ring.rotation.x=Math.PI/2
   const powerLamp = part(new THREE.SphereGeometry(.13,12,8),charge,-2.6,1.45,1.25)
@@ -70,6 +86,7 @@ export function createIndustrialDock(scene: THREE.Scene, litter: readonly THREE.
   let phase=0
   function update(power: PowerSnapshot, onboardIds: readonly number[], latch: number, dt:number) {
     phase+=Math.max(0,dt)
+    ripples.forEach((r,i)=>r.scale.setScalar(1+.045*Math.sin(phase*1.8-i*.9)))
     const eased=latch*latch*(3-2*latch)
     for(const {g,sign} of clamps) g.position.set(sign*(1.18-.53*eased),.80+.99*eased,-.22)
     const charging=power.state==='Charging'
