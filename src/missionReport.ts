@@ -1,3 +1,4 @@
+import { environments, type EnvironmentId } from './environments'
 import type { CollectionSnapshot } from './collection'
 import { POLLUTION_CELL, pollutionZones, type NavigationSnapshot } from './navigation'
 import type { WaterSample } from './waterQuality'
@@ -5,6 +6,7 @@ import type { MissionLogSnapshot } from './missionLog'
 import type { PowerSnapshot } from './power'
 
 export type MissionReportInput = {
+  environment?: EnvironmentId
   power?: PowerSnapshot
   total: number
   running: boolean
@@ -40,7 +42,7 @@ export function createMissionReport(input: MissionReportInput, exportedAt: strin
     project: 'RoboFish', schemaVersion: 5, exportedAt,
     batteryPercent: input.power ? rounded(input.power.percent) : null, powerState: input.power?.state ?? null, dockReturnReason: input.power?.reason ?? null,
     onboardWaste: input.collection?.onboard ?? null, unloadedWaste: input.collection?.unloaded ?? null, storageCapacity: input.collection?.capacity ?? null, dockVisits: input.power?.dockVisits ?? null,
-    environment: 'Software simulation', mode: input.mode,
+    environment: 'Software simulation', waterEnvironment: environments[input.environment ?? 'ocean'].label, mode: input.mode,
     navigationMode: input.visionNavigation ? 'YOLO assisted with simulated sensor fallback' : 'Simulated sensor guided',
     status: input.status, running: input.running,
     activeSimulationSeconds: rounded(input.missionSeconds ?? 0),
@@ -72,7 +74,7 @@ type Row = Partial<Record<typeof columns[number], string | number | boolean | nu
 export function missionCsv(r: MissionReport) {
   const rows: Row[] = []
   const summary = (metric: string, value: Row['value'], unit = '') => rows.push({record_type:'summary',metric,value,unit})
-  summary('Project',r.project); summary('Exported at UTC',r.exportedAt); summary('Environment',r.environment)
+  summary('Project',r.project); summary('Exported at UTC',r.exportedAt); summary('Environment',r.environment); summary('Water environment',r.waterEnvironment)
   summary('Battery',r.batteryPercent,'%'); summary('Power state',r.powerState); summary('Dock return reason',r.dockReturnReason);
   summary('Onboard waste',r.onboardWaste,'items'); summary('Unloaded waste',r.unloadedWaste,'items'); summary('Storage capacity',r.storageCapacity,'items'); summary('Dock visits',r.dockVisits,'count');
   summary('Movement mode',r.mode); summary('Navigation mode',r.navigationMode); summary('Status',r.status); summary('Running',r.running)

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { environments, environmentIds, type EnvironmentId } from './environments'
 import { createOcean, sceneCounts } from './ocean'
 import type { OceanSettings, OnboardView, Telemetry, ViewMode } from './ocean'
 import type { Drive, JoystickInput } from './movement'
@@ -56,6 +57,7 @@ function App() {
     invalidateVision()
     setVisionNavigation(enabled)
   }
+  const [environment, setEnvironment] = useState<EnvironmentId>('ocean')
   const [running, setRunning] = useState(false)
   const [visibility, setVisibility] = useState(85)
   const [currentStrength, setCurrentStrength] = useState(35)
@@ -142,6 +144,7 @@ function App() {
           }
         },
         () => evidence.current,
+        environment,
       )
     } catch (error) {
       console.error('RoboFish WebGL initialization failed', error)
@@ -151,7 +154,7 @@ function App() {
       node.appendChild(fallback)
       return () => fallback.remove()
     }
-  }, [])
+  }, [environment])
 
   const requestCollection = useCallback(() => { setCollectRequest((n) => n + 1) }, [])
 
@@ -190,8 +193,8 @@ function App() {
     invalidateVision()
     setVisionNavigation(false)
     clearInputs()
-    setVisibility(85)
-    setCurrentStrength(35)
+    setVisibility(environments[environment].visibility)
+    setCurrentStrength(environments[environment].current)
     setView('orbit')
     setMode('manual')
     setCameraEnabled(true)
@@ -199,6 +202,20 @@ function App() {
     setCameraView('enhanced')
     setTelemetry(initial)
     setReset((n) => n + 1)
+  }
+
+  function changeEnvironment(next: EnvironmentId) {
+    if (next === environment) return
+    if ((running || (telemetry.missionSeconds ?? 0) > 0 || (telemetry.collection?.collected.length ?? 0) > 0) &&
+        !window.confirm('Switch environment and reset the current mission? Export mission data first if you need to keep it.')) return
+    resetScene()
+    frameReady.current=false
+    setCameraReady(false)
+    setVisionStats(null)
+    setVisionError(false)
+    setEnvironment(next)
+    setVisibility(environments[next].visibility)
+    setCurrentStrength(environments[next].current)
   }
 
   function toggleRunning() {
@@ -239,7 +256,7 @@ function App() {
           ? telemetry.navigation?.status || 'Searching'
           : 'Preset cruise'
   const reportData: MissionReportInput = {
-    total: sceneCounts.waste, running: running && (powerOperating || telemetry.power?.state === 'Returning to dock' || telemetry.power?.state === 'Unloading' || telemetry.power?.state === 'Charging'), mode, visionNavigation, visibility, status,
+    environment, total: sceneCounts.waste, running: running && (powerOperating || telemetry.power?.state === 'Returning to dock' || telemetry.power?.state === 'Unloading' || telemetry.power?.state === 'Charging'), mode, visionNavigation, visibility, status,
     missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
     depth: telemetry.depth, speed: telemetry.speed, clearance: telemetry.clearance,
     stops: telemetry.stops, navigation: telemetry.navigation, collection: telemetry.collection,
@@ -396,6 +413,9 @@ function App() {
             <section className="panel control">
               <div className="panel-head"><h2>Environment</h2></div>
               <div className="control-body">
+                <div className="environment-presets" role="group" aria-label="Water environment">
+                  {environmentIds.map(id => <button type="button" key={id} aria-pressed={environment === id} onClick={() => changeEnvironment(id)}>{environments[id].label}</button>)}
+                </div>
                 <label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label>
                 <input id="clarity" type="range" min="10" max="100" value={visibility} onChange={(e) => setVisibility(Number(e.target.value))} />
                 <div className="scale"><span>Murky</span><span>Clear</span></div>

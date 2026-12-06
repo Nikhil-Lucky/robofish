@@ -36,7 +36,7 @@ try {
   console.log('PASS 100 distinct seeded layouts, 2,200 safe spawn locations, forced fallback')
   const ocean=fs.readFileSync(path.join(root,'src','ocean.ts'),'utf8')
   const marine=fs.readFileSync(path.join(root,'src','marine.ts'),'utf8')
-  assert.match(ocean,/createMarineLife\(scene, rocks\)/)
+  assert.match(ocean,/createMarineLife\(scene, rocks, Math\.random, environment\)/)
   assert.match(marine,/random: \(\) => number = Math\.random/)
   assert.match(ocean,/marineLife\.update\(dt,elapsed,fish\.position,/)
   assert.match(ocean,/if \(s\.running\) currentSeconds\+=dt/)

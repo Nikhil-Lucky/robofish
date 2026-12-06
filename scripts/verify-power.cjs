@@ -5,7 +5,7 @@ const path = require('node:path')
 const ts = require('typescript')
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'robofish-power-'))
 try {
-  for(const name of ['navigation','verticalRoute','worldLayout','power','missionReport']) {
+  for(const name of ['navigation','verticalRoute','environments', 'worldLayout','power','missionReport']) {
     const source=fs.readFileSync(path.join(__dirname,'..','src',name+'.ts'),'utf8')
     const result=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS},reportDiagnostics:true})
     assert(!result.diagnostics?.some(d=>d.category===ts.DiagnosticCategory.Error))

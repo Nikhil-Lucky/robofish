@@ -5,6 +5,8 @@ import { RISER } from './dockMechanism'
 import type { Rock } from './worldLayout'
 import { marineMovementSafe, nearestOnSegment, MARINE_RADIUS } from './marineSafety'
 
+import type { EnvironmentId } from './environments'
+
 const palettes = [
   { body: 0xe8a13e, back: 0xa84c1b, belly: 0xf9d7a0, stripe: 0xf8f4df, fin: 0xd07129 }, // clownfish-inspired
   { body: 0x305eb7, back: 0x1d2f66, belly: 0x92c4eb, stripe: 0x203355, fin: 0xefce46 }, // blue tang-inspired
@@ -12,12 +14,19 @@ const palettes = [
   { body: 0x99b8c2, back: 0x36728b, belly: 0xe1e6d7, stripe: 0x4ba4b9, fin: 0x829a9d }, // schooling fish
 ]
 
+const freshwaterPalettes = [
+  { body:0x9f9c6d, back:0x465b38, belly:0xd1cb9c, stripe:0x676e43, fin:0x7f7751 },
+  { body:0x99b3aa, back:0x4c6557, belly:0xd8dac1, stripe:0x64786c, fin:0x84988e },
+  { body:0x9c8758, back:0x554e31, belly:0xd3c69d, stripe:0x574d32, fin:0x926b43 },
+  { body:0xaab9af, back:0x527064, belly:0xd8e0d3, stripe:0x77978a, fin:0x879b91 },
+]
+
 type Swimmer = { group: THREE.Group; tail: THREE.Group; goal: THREE.Vector3; heading: number; pitch: number; speed: number; phase: number; time: number; wanderFor: number; blockedFor: number }
 const material = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: .53, metalness: 0 })
 
 // All anatomy uses +Z as the forward direction, exactly like the steering logic.
-function createFish(species: number, scale: number) {
-  const palette = palettes[species]
+function createFish(species: number, scale: number, environment: EnvironmentId) {
+  const palette = (environment === 'ocean' ? palettes : freshwaterPalettes)[species]
   const group = new THREE.Group()
   group.scale.setScalar(scale)
   const profile = species === 2 ? { width: .17, height: .66, length: .87 } : species === 1 ? { width: .21, height: .51, length: 1 } : species === 0 ? { width: .27, height: .43, length: 1.02 } : { width: .18, height: .28, length: 1.17 }
@@ -70,7 +79,7 @@ function createFish(species: number, scale: number) {
   return {group,tail}
 }
 
-export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () => number = Math.random) {
+export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () => number = Math.random, environment: EnvironmentId = 'ocean') {
   const swimmers: Swimmer[]=[]
   const boundary=MARINE_BOUND
   const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n))
@@ -89,8 +98,8 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
     return new THREE.Vector3(p.x,p.y,p.z)
   }
   for(let i=0;i<22;i++) {
-    const species=i%4
-    const {group,tail}=createFish(species, species===3?.65+random()*.22:.85+random()*.4)
+    const species=environment === 'ocean' ? i%4 : i%3 === 0 ? 0 : 3
+    const {group,tail}=createFish(species, species===3?.65+random()*.22:.85+random()*.4,environment)
     const spawn=marineSpawn(i,rocks,swimmers.map(fish=>fish.group.position),random)
     group.position.set(spawn.x,spawn.y,spawn.z)
     const heading=random()*Math.PI*2

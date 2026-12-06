@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { environments, type EnvironmentId } from './environments'
 import { createReefLighting } from './reefLighting'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
@@ -47,10 +48,13 @@ export function createOcean(
   onFirstFrame: () => void,
   onFrame?: (view: OnboardView, frame: VisionFrame | null) => void,
   readEvidence?: () => VisionEvidence | null,
+  environment: EnvironmentId = 'ocean',
 ) {
+  const profile = environments[environment]
+  const world = generateWorld(environment)
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0x0a4153)
-  scene.fog = new THREE.FogExp2(0x0a4153, 0.026)
+  scene.background = new THREE.Color(profile.waterColor)
+  scene.fog = new THREE.FogExp2(profile.waterColor, 0.026)
   const reefLight = createReefLighting(scene, NAV_DEPTH)
 
   const camera = new THREE.PerspectiveCamera(53, 1, 0.1, 260)
@@ -74,11 +78,11 @@ export function createOcean(
   camera.position.set(14, 8.8, 27)
   controls.update()
 
-  scene.add(new THREE.HemisphereLight(0xa9e7f5, 0x293c28, 1.25))
+  scene.add(new THREE.HemisphereLight(profile.skyLight, 0x293c28, 1.25))
   const sun = new THREE.DirectionalLight(0xd8f5ef, 3.6)
   sun.position.set(-16, 32, 14)
   scene.add(sun)
-  const fill = new THREE.DirectionalLight(0x398ba4, .65)
+  const fill = new THREE.DirectionalLight(profile.fillLight, .65)
   fill.position.set(22, 7, -18)
   scene.add(fill)
 
@@ -111,7 +115,7 @@ export function createOcean(
         const x = pos.getX(i) + tx * 80
         const z = pos.getZ(i) + tz * 80
         pos.setY(i, seabedHeight(x, z))
-        c.setHSL(.105 + rand() * .025, .24, .39 + .045*Math.sin(x*.5+z*.31)+rand()*.045)
+        c.setHSL(profile.sandHue + rand() * .025, profile.sandSaturation, profile.sandLightness + .045*Math.sin(x*.5+z*.31)+rand()*.045)
         colors.push(c.r, c.g, c.b)
       }
       sand.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
@@ -146,7 +150,7 @@ export function createOcean(
     formation.add(new THREE.Mesh(reefRockGeometry(r,variant),stoneMaterial))
     formation.updateMatrix()
     // Colonies grow from the rock itself and fit within the existing collision sphere.
-    for(const patch of rockColonies(variant,r>=2.6)) {
+    for(const patch of environment === 'ocean' ? rockColonies(variant,r>=2.6) : []) {
       const key=`${patch.kind}:${patch.variant}`
       if(!attachedTemplates.has(key))continue
       mount.position.set(patch.x*r,patch.y*r,patch.z*r)
@@ -173,7 +177,7 @@ export function createOcean(
   // Dedicated local reef coverage instead of scattering most plants across the 180m map.
   let habitatSeed=9187
   const habitatRandom=()=>{habitatSeed=(Math.imul(1664525,habitatSeed)+1013904223)>>>0;return habitatSeed/4294967296}
-  const habitat = habitatLayout(rocks, world.litter, NAV_BOUND, DOCK, RISER, habitatRandom)
+  const habitat = habitatLayout(rocks, world.litter, NAV_BOUND, DOCK, RISER, habitatRandom, environment)
   const reefMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, side: THREE.DoubleSide }), 'coral')
   const vegetationMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, side: THREE.DoubleSide }), 'plant')
   const templates = new Map<string, THREE.BufferGeometry>()
@@ -217,7 +221,7 @@ export function createOcean(
     star.rotation.x=-Math.PI/2;star.rotation.z=rand()*Math.PI*2
     star.position.set(x,seabedHeight(x,z)+.035,z);scene.add(star)
   }
-  for(let i=0;i<20;i++){const location=openGround(i<6?19:NAV_BOUND-7,.6);if(location)addStarfish(location[0],location[1],.6+rand()*.5)}
+  for(let i=0;i<(environment === 'ocean' ? 20 : 0);i++){const location=openGround(i<6?19:NAV_BOUND-7,.6);if(location)addStarfish(location[0],location[1],.6+rand()*.5)}
 
   const plastic = mat(0x99d9d9, .22, .08)
   const cap = mat(0x2c82a8)
@@ -335,7 +339,7 @@ export function createOcean(
     if (finished) {g.visible=false;navigator.recordCollection(finished);reportClock=1;return finished}
   }
 
-  const marineLife = createMarineLife(scene, rocks)
+  const marineLife = createMarineLife(scene, rocks, Math.random, environment)
   let marineHolds = 0, marineHoldUntil = -1
   let marinePickupBlocked = false
   let marineTarget: THREE.Vector3 | undefined
@@ -725,7 +729,7 @@ export function createOcean(
       const nav = navigationSnapshot()
       const cargo = collector.snapshot()
       const count = cargo.collected.length
-      const sample = sampleWater({ x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: missionSeconds })
+      const sample = sampleWater({ environment, x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: missionSeconds })
       missionLog.record({ ...sample, seconds: Number(missionSeconds.toFixed(3)), distanceM: missionDistance, speedMps: speed, clearanceM: Math.max(0, clearance(fish.position)), visibilityPercent: s.visibility, headingDeg: ((fish.rotation.y * 180 / Math.PI) % 360 + 360) % 360, blocked, safetyStops: stops, routePlans: nav.plans, located: nav.discovered.length, collected: count, remaining: sceneCounts.waste - count, mode: s.mode, navigationMode: s.visionNavigation ? 'yolo-assisted' : 'sensor-guided', batteryPercent: powerNow.percent, powerState: powerNow.state, onboardCount: cargo.onboard, unloadedCount: cargo.unloaded, dockVisits: powerNow.dockVisits }, Boolean(stored) || !activeMission || !wasRunning || powerChanged)
       if (wasRunning !== activeMission || stored || powerChanged) reportClock = 1
     }
@@ -736,7 +740,7 @@ export function createOcean(
     waterClock += dt
     if (waterClock >= 1) {
       waterClock = 0
-      waterSamples = appendWaterSample(waterSamples, sampleWater({ x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: waterElapsed }))
+      waterSamples = appendWaterSample(waterSamples, sampleWater({ environment, x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: waterElapsed }))
       reportClock = 1
     }
 
