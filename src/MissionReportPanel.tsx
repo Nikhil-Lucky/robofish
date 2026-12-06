@@ -1,7 +1,11 @@
+import { useState } from 'react'
+import MissionReplay from './MissionReplayPanel'
+import type { MissionLogSnapshot } from './missionLog'
 import { downloadMissionReport } from './missionReport'
 import type { MissionReportInput } from './missionReport'
 
 export default function MissionReportPanel({ data }: { data: MissionReportInput }) {
+  const [replay, setReplay] = useState<MissionLogSnapshot | null>(null)
   const seconds = Math.floor(data.missionSeconds ?? 0)
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   const samples = data.missionLog?.samples.length ?? 0
@@ -20,6 +24,8 @@ export default function MissionReportPanel({ data }: { data: MissionReportInput 
         <button className="vision-reset" disabled={!canExport} onClick={() => downloadMissionReport(data,'csv')}>Export CSV</button>
         <button className="vision-reset" disabled={!canExport} onClick={() => downloadMissionReport(data,'json')}>Export JSON</button>
       </div>
+      <button className="vision-reset replay-open" disabled={!canExport} aria-expanded={Boolean(replay)} onClick={() => setReplay(replay ? null : data.missionLog ?? null)}>{replay ? 'Close replay' : 'Replay mission and analytics'}</button>
+      {replay && <MissionReplay log={replay} environment={data.environment ?? 'ocean'} total={data.total} />}
       <p className="hint">Full active mission history, simulated sensor readings and individual pickups. Export before resetting or reloading.</p>
     </div>
   </section>

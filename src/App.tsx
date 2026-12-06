@@ -446,7 +446,7 @@ function App() {
               </div>
               <div className="dashboard-card-stack">
                 <StableWaterQualityPanel samples={telemetry.waterSamples} />
-                <MissionReportPanel data={reportData} />
+                <MissionReportPanel key={`${environment}:${reset}`} data={reportData} />
               </div>
             </div>
           </div>
