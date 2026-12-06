@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import type { HabitatKind } from './vegetationLayout'
+import { reefRockPoint } from './rockReef'
+import type { RockColonyKind } from './rockReef'
 
 export type Random = () => number
 
@@ -282,6 +284,65 @@ export function habitatGeometry(random: Random, kind: HabitatKind, variant: numb
   let radius=0,minY=Infinity,maxY=-Infinity
   for(let i=0;i<p.count;i++){radius=Math.max(radius,Math.hypot(p.getX(i),p.getZ(i)));minY=Math.min(minY,p.getY(i));maxY=Math.max(maxY,p.getY(i))}
   for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)/Math.max(.001,radius),(p.getY(i)-minY)/Math.max(.001,maxY-minY),p.getZ(i)/Math.max(.001,radius))
+  geometry.computeVertexNormals();geometry.computeBoundingSphere();geometry.computeBoundingBox()
+  return geometry
+}
+
+// Broad, weathered reef outcrop: continuous lobed rock with mottled mineral/algal colours.
+export function reefRockGeometry(radius:number,variant:number) {
+  const b=new SurfaceBuilder(), rings=20,sides=64
+  const dark=new THREE.Color(0x354b42), stone=new THREE.Color(0x85816a), algae=new THREE.Color(0x657c40)
+  const colorAt=(x:number,y:number,z:number)=>{
+    const noise=.5+.24*Math.sin(x*12+z*9+variant)+.16*Math.cos(z*21-y*17)+.10*Math.sin(x*39+z*28)
+    return dark.clone().lerp(stone,Math.max(0,Math.min(1,noise+(y+.5)*.23))).lerp(algae,Math.max(0,Math.sin(x*8-z*11+variant)*.32))
+  }
+  const center=reefRockPoint(0,0,variant)
+  const top=b.vertex(0,center.y*radius,0,colorAt(0,center.y,0))
+  let prev:number[]=[]
+  for(let ring=1;ring<=rings;ring++) {
+    const row:number[]=[]
+    for(let j=0;j<sides;j++) {
+      const p=reefRockPoint(ring/rings,j/sides*Math.PI*2,variant)
+      row.push(b.vertex(p.x*radius,p.y*radius,p.z*radius,colorAt(p.x,p.y,p.z)))
+    }
+    for(let j=0;j<sides;j++) {const k=(j+1)%sides
+      if(prev.length){b.triangle(prev[j],prev[k],row[j]);b.triangle(prev[k],row[k],row[j])}
+      else b.triangle(top,row[k],row[j])
+    }
+    prev=row
+  }
+  const bottom=b.vertex(0,-1.0*radius,0,dark)
+  for(let j=0;j<sides;j++)b.triangle(bottom,prev[j],prev[(j+1)%sides])
+  return b.geometry()
+}
+
+// Rounded brain-like and bushy soft-coral colonies, distinct from thin branching coral.
+export function rockColonyGeometry(random:Random,kind:RockColonyKind,variant:number) {
+  if(kind!=='mound'&&kind!=='soft')return habitatGeometry(random,kind,variant)
+  const b=new SurfaceBuilder()
+  const palette=kind==='mound'?[0xd6a24c,0xc57d43,0x8eaa53,0xc79179]:[0xdc8051,0xc95752,0xe7ad68,0xbc7597]
+  const base=new THREE.Color(palette[variant%4]);const count=kind==='mound'?9:19
+  for(let n=0;n<count;n++) {
+    const a=n*2.39996,dist=n===0?0:Math.sqrt(random())*.65
+    const cx=Math.cos(a)*dist,cz=Math.sin(a)*dist
+    const rr=(kind==='mound'?.30:.16)+random()*.13,h=(kind==='mound'?.45:.60)+random()*.35
+    const rings=10,sides=20;let prev:number[]=[]
+    for(let i=0;i<=rings;i++) {
+      const t=i/rings,theta=t*Math.PI*.5,row:number[]=[]
+      for(let j=0;j<sides;j++) {
+        const phi=j/sides*Math.PI*2
+        const ridge=Math.sin(phi*(kind==='mound'?7:5)+theta*9+n)*Math.sin(theta*2)
+        const r=rr*Math.cos(theta)*(1+.11*ridge)
+        row.push(b.vertex(cx+Math.cos(phi)*r,Math.sin(theta)*h*(1+.05*ridge),cz+Math.sin(phi)*r,base.clone().multiplyScalar(.68+.24*t+.13*ridge+random()*.07)))
+      }
+      if(prev.length)for(let j=0;j<sides;j++){const k=(j+1)%sides;b.triangle(prev[j],prev[k],row[j]);b.triangle(prev[k],row[k],row[j])}
+      prev=row
+    }
+  }
+  const geometry=b.geometry(),p=geometry.attributes.position
+  let r=0,h=0
+  for(let i=0;i<p.count;i++){r=Math.max(r,Math.hypot(p.getX(i),p.getZ(i)));h=Math.max(h,p.getY(i))}
+  for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)/r,p.getY(i)/h,p.getZ(i)/r)
   geometry.computeVertexNormals();geometry.computeBoundingSphere();geometry.computeBoundingBox()
   return geometry
 }

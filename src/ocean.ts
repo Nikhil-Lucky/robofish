@@ -16,7 +16,9 @@ import { generateWorld } from './worldLayout'
 import { createMarineLife } from './marine'
 import { marineMovementSafe, marinePickupSafe, marineSnapshot } from './marineSafety'
 import type { MarineSnapshot } from './marineSafety'
-import { createSandTextures, seabedHeight, habitatGeometry } from './reef'
+import { createSandTextures, seabedHeight, habitatGeometry, reefRockGeometry, rockColonyGeometry } from './reef'
+import { rockColonies } from './rockReef'
+import type { RockColonyKind } from './rockReef'
 import { habitatLayout } from './vegetationLayout'
 import type { HabitatKind, HabitatPatch } from './vegetationLayout'
 import type { NavigationSnapshot } from './navigation'
@@ -126,22 +128,44 @@ export function createOcean(
   surface.position.y = NAV_DEPTH
   scene.add(surface)
 
-  const rockMats = [mat(0x647975,.96), mat(0x757e70,.94), mat(0x4e686a,.97), mat(0x7f8877,.96)]
   const rocks = world.rocks
-  for (const [x,z,r] of rocks) {
-    const geo = new THREE.IcosahedronGeometry(r,2)
-    const position=geo.attributes.position
-    for(let i=0;i<position.count;i++) {
-      const vx=position.getX(i),vy=position.getY(i),vz=position.getZ(i)
-      const factor=1+.10*Math.sin(vx*2.6+vy*1.3+vz*3.1)+.055*Math.cos(vx*5-vy*3.2+vz)
-      position.setXYZ(i,vx*factor,vy*factor,vz*factor)
+  const stoneMaterial = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97,side:THREE.DoubleSide})
+  const attachedMaterial = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,side:THREE.DoubleSide})
+  const rockKinds: RockColonyKind[] = ['mound','soft','fan','sponge','coral']
+  const attachedTemplates = new Map<string,THREE.BufferGeometry>()
+  for(const kind of rockKinds)for(let i=0;i<4;i++)attachedTemplates.set(`${kind}:${i}`,rockColonyGeometry(rand,kind,i))
+  const attachedInstances = new Map<string, THREE.Matrix4[]>()
+  const mount = new THREE.Object3D()
+  for (const [index,[x,z,r]] of rocks.entries()) {
+    const variant=index%9
+    const formation=new THREE.Group()
+    formation.position.set(x,r*.48,z)
+    formation.rotation.y=rand()*Math.PI*2
+    formation.add(new THREE.Mesh(reefRockGeometry(r,variant),stoneMaterial))
+    formation.updateMatrix()
+    // Colonies grow from the rock itself and fit within the existing collision sphere.
+    for(const patch of rockColonies(variant,r>=2.6)) {
+      const key=`${patch.kind}:${patch.variant}`
+      if(!attachedTemplates.has(key))continue
+      mount.position.set(patch.x*r,patch.y*r,patch.z*r)
+      mount.scale.set(patch.radius*r,patch.height*r,patch.radius*r)
+      mount.rotation.set(0,patch.angle,0)
+      mount.updateMatrix()
+      const matrices=attachedInstances.get(key)??[]
+      matrices.push(new THREE.Matrix4().multiplyMatrices(formation.matrix,mount.matrix))
+      attachedInstances.set(key,matrices)
     }
-    geo.computeVertexNormals()
-    const rock = new THREE.Mesh(geo,rockMats[Math.floor(rand()*rockMats.length)])
-    rock.position.set(x,r*.48,z)
-    rock.scale.set(1.24,.8,1.07)
-    rock.rotation.y=rand()*Math.PI*2
-    scene.add(rock)
+    scene.add(formation)
+  }
+  // Batch attached colonies by shared template rather than drawing each separately.
+  for(const [key,matrices] of attachedInstances) {
+    const geometry=attachedTemplates.get(key)
+    if(!geometry)continue
+    const colonies=new THREE.InstancedMesh(geometry,attachedMaterial,matrices.length)
+    matrices.forEach((matrix,index)=>colonies.setMatrixAt(index,matrix))
+    colonies.instanceMatrix.needsUpdate=true
+    colonies.computeBoundingSphere()
+    scene.add(colonies)
   }
 
   // Dedicated local reef coverage instead of scattering most plants across the 180m map.
@@ -153,7 +177,7 @@ export function createOcean(
   const plants: { mesh: THREE.Mesh; patch: HabitatPatch }[] = []
   const kinds: HabitatKind[] = ['kelp', 'grass', 'fan', 'coral', 'sponge', 'leaf']
   for (const kind of kinds) for (let i=0;i<4;i++) templates.set(`${kind}:${i}`, habitatGeometry(rand,kind,i))
-  const reefGeometries = [...templates.values()]
+  const reefGeometries = [...templates.values(), ...attachedTemplates.values()]
   for (const patch of habitat) {
     const geometry = templates.get(`${patch.kind}:${patch.variant}`)
     if (!geometry) continue

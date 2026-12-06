@@ -6,10 +6,10 @@ type Waste = readonly [number, number, number]
 export function habitatLayout(rocks: readonly Rock[], waste: readonly Waste[], bound: number, dock: {x:number;z:number}, riser: {x:number;z:number}, random: () => number): HabitatPatch[] {
   const patches: HabitatPatch[] = []
   const shape: Record<HabitatKind, [number, number, number, number]> = {
-    kelp: [.85,1.4,3.5,5.4], grass: [1.15,1.8,.55,1.05], fan: [.9,1.45,1.7,2.7],
-    coral: [.95,1.6,.95,1.7], sponge: [.65,1.05,.65,1.35], leaf: [.7,1.2,1.15,2.0],
+    kelp: [1.05,1.6,4.8,7.2], grass: [1.3,1.95,1.0,1.65], fan: [1.0,1.55,2.1,3.4],
+    coral: [1.05,1.7,1.5,2.5], sponge: [.75,1.15,1.0,1.7], leaf: [.85,1.35,1.8,3.1],
   }
-  const margin = (kind: HabitatKind) => kind === 'kelp' ? .9 : kind === 'grass' || kind === 'leaf' || kind === 'fan' ? .35 : .1
+  const margin = (kind: HabitatKind) => kind === 'kelp' ? 1.1 : kind === 'grass' || kind === 'leaf' || kind === 'fan' ? .35 : .1
   function add(kind: HabitatKind, central: boolean, near: boolean) {
     const [r0,r1,h0,h1] = shape[kind]
     const radius=r0+random()*(r1-r0), height=h0+random()*(h1-h0), footprint=radius+margin(kind)
