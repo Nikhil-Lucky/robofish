@@ -4,7 +4,7 @@ import type { Waypoint, VerticalConfig } from './verticalRoute'
 export type Point = { x: number; z: number }
 export type Barrier = { x: number; z: number; radius: number }
 export type Debris = { x: number; z: number; id: number; label: string }
-export type NavigationStatus = 'Idle' | 'Searching' | 'Approaching' | 'Ascending' | 'Crossing above' | 'Descending' | 'Target reached' | 'Complete' | 'No safe route' | 'Search exhausted'
+export type NavigationStatus = 'Idle' | 'Searching' | 'Approaching' | 'Ascending' | 'Crossing above' | 'Descending' | 'Target reached' | 'Complete' | 'No safe route' | 'Search exhausted' | 'Returning to dock' | 'Docked' | 'Dock route blocked' | 'Battery depleted'
 export type NavigationSnapshot = {
   position: Point
   heading: number
@@ -235,7 +235,7 @@ export class Navigator {
     }
   }
 
-  private routeTo(position: Waypoint, goal: Point): Waypoint[] | null {
+  routeTo(position: Waypoint, goal: Point): Waypoint[] | null {
     const config = this.vertical
     if (!config || position.y === undefined) return planPath(position, goal, this.barriers)
     const start = { x: position.x, z: position.z, y: position.y }

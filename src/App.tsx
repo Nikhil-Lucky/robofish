@@ -9,6 +9,7 @@ import type { VisionSettings, VisionStats } from './vision'
 import DetectionPanel from './DetectionPanel'
 import NavigationPanel from './NavigationPanel'
 import CollectionPanel from './CollectionPanel'
+import PowerPanel from './PowerPanel'
 import WaterQualityPanel from './WaterQualityPanel'
 import './collection.css'
 import './App.css'
@@ -73,6 +74,7 @@ function App() {
   const clearInputs = useCallback(() => { heldInputs.current.clear(); setDrive([]); setJoystick({x:0,y:0}) }, [])
   const [reset, setReset] = useState(0)
   const [collectRequest, setCollectRequest] = useState(0)
+  const [dockRequest, setDockRequest] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [cameraReady, setCameraReady] = useState(false)
@@ -102,8 +104,8 @@ function App() {
   const host = useRef<HTMLDivElement>(null)
   const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:false, visionEpoch:0 })
   useEffect(() => {
-    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch }
-  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch])
+    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest }
+  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest])
 
   useEffect(() => {
     const node = host.current
@@ -217,10 +219,13 @@ function App() {
     }, 'image/png')
   }
 
-  const canCollect = running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
+  const powerOperating = !telemetry.power || telemetry.power.state === 'Operating'
+  const canCollect = powerOperating && running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
   const collectionMessage = telemetry.collection?.active ? `Collecting ${telemetry.collection.active.label.toLowerCase()}` : telemetry.collection?.message
   const status = !running
     ? 'Standby'
+    : !powerOperating && telemetry.power
+      ? telemetry.power.state
     : telemetry.collection?.active
       ? 'Collecting waste'
       : telemetry.blocked
@@ -231,11 +236,11 @@ function App() {
           ? telemetry.navigation?.status || 'Searching'
           : 'Preset cruise'
   const reportData: MissionReportInput = {
-    total: sceneCounts.waste, running, mode, visionNavigation, visibility, status,
+    total: sceneCounts.waste, running: running && (powerOperating || telemetry.power?.state === 'Returning to dock'), mode, visionNavigation, visibility, status,
     missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
     depth: telemetry.depth, speed: telemetry.speed, clearance: telemetry.clearance,
     stops: telemetry.stops, navigation: telemetry.navigation, collection: telemetry.collection,
-    waterSamples: telemetry.waterSamples, missionLog: telemetry.missionLog,
+    waterSamples: telemetry.waterSamples, missionLog: telemetry.missionLog, power: telemetry.power,
   }
   const hasMissionData = Boolean(telemetry.missionLog?.samples.length)
 
@@ -296,8 +301,8 @@ function App() {
                   </button>
                   {collectionMessage && collectionMessage !== 'Ready' && (mode === 'manual' || mode === 'auto') && <span className="quick-feedback" role="status">{collectionMessage}</span>}
                 </div>
-                {mode === 'manual' && running && <div className="mobile-pilot">
-                  <Joystick value={joystick} onChange={setJoystick} disabled={!running}/>
+                {powerOperating && mode === 'manual' && running && <div className="mobile-pilot">
+                  <Joystick value={joystick} onChange={setJoystick} disabled={!running || !powerOperating}/>
                   <div className="depth-pad" aria-label="Touch depth controls">
                     {moves.filter(m=>m.id==='rise'||m.id==='dive').map(m=><button key={m.id} type="button" aria-label={m.label} data-held={drive.includes(m.id)} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);holdInput(`depth:${e.pointerId}`,m.id)}} onPointerUp={e=>releaseInput(`depth:${e.pointerId}`)} onPointerCancel={e=>releaseInput(`depth:${e.pointerId}`)} onLostPointerCapture={e=>releaseInput(`depth:${e.pointerId}`)} onKeyDown={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();holdInput(`depthkey:${m.id}`,m.id)}}} onKeyUp={e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();releaseInput(`depthkey:${m.id}`)}}} onBlur={()=>releaseInput(`depthkey:${m.id}`)}><span aria-hidden="true">{m.id==='rise'?'↑':'↓'}</span><small>{m.label}</small></button>)}
                   </div>
@@ -339,7 +344,7 @@ function App() {
                         <button
                           key={m.id}
                           className={`drive-${m.id}`}
-                          disabled={!running}
+                          disabled={!running || !powerOperating}
                           data-held={drive.includes(m.id)}
                           aria-label={m.label}
                           onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); holdInput(`pointer:${e.pointerId}`, m.id) }}
@@ -406,12 +411,13 @@ function App() {
                 <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
             </section>
+            <PowerPanel data={telemetry.power} running={running} onReturn={()=>{clearInputs();setDockRequest(n=>n+1)}} />
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
             </div>
           </div>
 
           <div className="support-grid final-support">
-            <NavigationPanel data={telemetry.navigation} active={mode === 'auto' && running} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
+            <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
             <StableWaterQualityPanel samples={telemetry.waterSamples} />
             <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
             <section className="panel control collision-panel">

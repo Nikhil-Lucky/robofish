@@ -1,0 +1,7 @@
+.power-level {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px;}
+.power-level strong {font-size:28px;letter-spacing:-.7px;font-variant-numeric:tabular-nums;color:#dcefee;}
+.power-level span {font-size:11px;color:#a5bbc2;}
+.power-meter {height:9px;background:#213d47;border-radius:6px;overflow:hidden;margin-bottom:8px;}
+.power-meter>div {height:100%;background:#76ddcd;border-radius:6px;transition:width .2s linear;}
+.power-meter>div[data-low=true] {background:#ffbb65;}
+.power-return:disabled {opacity:.45;cursor:not-allowed;}

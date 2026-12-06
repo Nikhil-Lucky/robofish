@@ -1,4 +1,5 @@
 import { NAV_BOUND, type NavigationSnapshot } from './navigation'
+import { DOCK } from './power'
 
 export default function NavigationPanel({ data, active, blocked, visionNavigation, onSourceChange }: { data?: NavigationSnapshot; active: boolean; blocked: boolean; visionNavigation:boolean; onSourceChange:(value:boolean)=>void }) {
   const position = data?.position ?? { x: 0, z: 2.6 }
@@ -19,12 +20,13 @@ export default function NavigationPanel({ data, active, blocked, visionNavigatio
             {grid.map((n) => <g key={n} stroke="#234551" strokeWidth=".14"><path d={`M${n} ${-NAV_BOUND}V${NAV_BOUND} M${-NAV_BOUND} ${n}H${NAV_BOUND}`} /></g>)}
             <rect x={-NAV_BOUND} y={-NAV_BOUND} width={NAV_BOUND * 2} height={NAV_BOUND * 2} fill="none" stroke="#4f6e76" strokeWidth=".22" />
             {data?.obstacles.map((o, i) => <circle key={i} cx={o.x} cy={-o.z} r={o.radius} fill="#d8a76b" fillOpacity=".12" stroke="#d8a76b" strokeDasharray=".7 .55" strokeWidth=".18" />)}
+            <rect x={DOCK.x-1.9} y={-DOCK.z-1.9} width="3.8" height="3.8" rx=".6" stroke="#9bd1ff" strokeWidth=".4" fill="#286a91" />
             {path.length > 1 && <polyline points={path.map((p) => `${p.x},${-p.z}`).join(' ')} fill="none" stroke="#79ded1" strokeWidth=".45" strokeLinejoin="round" strokeDasharray="1.1 .65" />}
             {data?.discovered.map((d) => <circle key={d.id} cx={d.x} cy={-d.z} r={data.target?.id === d.id ? 1.45 : .95} fill={data.inspected.includes(d.id) ? '#688c91' : '#f2d589'} stroke={data.target?.id === d.id ? '#fff' : 'none'} strokeWidth=".25" />)}
             <g transform={`translate(${position.x} ${-position.z}) rotate(${(data?.heading ?? 0) * 180 / Math.PI})`}><path d="M0 -1.8 1.2 1.2 0 .5 -1.2 1.2Z" fill="#8af4e6" stroke="#0b2933" strokeWidth=".18" /></g>
           </svg>
         </div>
-        <div className="nav-legend"><span><i className="nav-robot" /> Robot</span><span><i className="nav-route" /> Route</span><span><i className="nav-obstacle" /> Safety zone</span><span><i className="nav-debris" /> Debris</span></div>
+        <div className="nav-legend"><span><i className="nav-robot" /> Robot</span><span><i className="nav-route" /> Route</span><span><i className="nav-obstacle" /> Safety zone</span><span><i style={{background:'#9bd1ff'}}/> Dock</span><span><i className="nav-debris" /> Debris</span></div>
         <div className="nav-metrics"><div><span>Located</span><strong>{data?.discovered.length ?? 0}</strong></div><div><span>Collected</span><strong>{data?.inspected.length ?? 0}</strong></div><div><span>Distance</span><strong>{(data?.distance ?? 0).toFixed(1)} m</strong></div></div>
         <div className="nav-target"><span>Target</span><strong>{data?.target ? `${data.target.label} · ${data.targetSource === 'YOLO' ? 'YOLO match' : 'Simulated sensor'}` : '-'}</strong></div>
         <div className="nav-target"><span>Vertical routes planned</span><strong>{data?.verticalRoutes ?? 0}</strong></div>
