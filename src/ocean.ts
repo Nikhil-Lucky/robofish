@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { environments, type EnvironmentId } from './environments'
 import { createReefLighting } from './reefLighting'
+import { RenderBudget, cameraCaptureInterval } from './renderBudget'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { DOCK, PowerManager } from './power'
@@ -63,7 +64,7 @@ export function createOcean(
   if (!feedContext) throw new Error('Camera canvas unavailable')
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 760 ? 1.25 : 1.7))
+  const renderBudget = new RenderBudget()
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.15
@@ -181,19 +182,43 @@ export function createOcean(
   const reefMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, side: THREE.DoubleSide }), 'coral')
   const vegetationMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, side: THREE.DoubleSide }), 'plant')
   const templates = new Map<string, THREE.BufferGeometry>()
-  const plants: { mesh: THREE.Mesh; patch: HabitatPatch }[] = []
+  const plants: { mesh: THREE.InstancedMesh; patches: HabitatPatch[] }[] = []
+  const habitatBatches = new Map<string, HabitatPatch[]>()
   const kinds: HabitatKind[] = ['kelp', 'grass', 'fan', 'coral', 'sponge', 'leaf']
   for (const kind of kinds) for (let i=0;i<4;i++) templates.set(`${kind}:${i}`, habitatGeometry(rand,kind,i))
   const reefGeometries = [...templates.values(), ...attachedTemplates.values()]
+  // Spatially grouped instances retain culling while reducing draw submissions.
   for (const patch of habitat) {
-    const geometry = templates.get(`${patch.kind}:${patch.variant}`)
+    const key = `${patch.kind}:${patch.variant}:${Math.floor(patch.x/32)}:${Math.floor(patch.z/32)}`
+    const batch = habitatBatches.get(key) ?? []
+    batch.push(patch)
+    habitatBatches.set(key, batch)
+  }
+  const plantTransform = new THREE.Object3D()
+  function plantMatrix(patch: HabitatPatch, seconds: number, flowX: number, flowZ: number) {
+    const strength = patch.kind==='kelp'?.045:patch.kind==='fan'?.018:.035
+    plantTransform.position.set(patch.x,seabedHeight(patch.x,patch.z)-.035,patch.z)
+    plantTransform.scale.set(patch.radius,patch.height,patch.radius)
+    plantTransform.rotation.set(Math.cos(seconds*patch.speed*.8+patch.phase)*strength*.6+flowZ*.075,
+      patch.angle, Math.sin(seconds*patch.speed+patch.phase)*strength-flowX*.075)
+    plantTransform.updateMatrix()
+    return plantTransform.matrix
+  }
+  for (const patches of habitatBatches.values()) {
+    const first = patches[0]
+    const geometry = templates.get(`${first.kind}:${first.variant}`)
     if (!geometry) continue
-    const colony = new THREE.Mesh(geometry,patch.kind==='kelp'||patch.kind==='grass'||patch.kind==='leaf' ? vegetationMaterial : reefMaterial)
-    colony.position.set(patch.x,seabedHeight(patch.x,patch.z)-.035,patch.z)
-    colony.scale.set(patch.radius,patch.height,patch.radius)
-    colony.rotation.y=patch.angle
+    const flexible = ['kelp','grass','leaf','fan'].includes(first.kind)
+    const material = ['kelp','grass','leaf'].includes(first.kind) ? vegetationMaterial : reefMaterial
+    const colony = new THREE.InstancedMesh(geometry,material,patches.length)
+    if (flexible) colony.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+    patches.forEach((patch,index)=>colony.setMatrixAt(index,plantMatrix(patch,0,0,0)))
+    colony.instanceMatrix.needsUpdate = true
+    colony.computeBoundingSphere()
+    // Fixed conservative padding for the small current-driven plant rotations.
+    if (flexible && colony.boundingSphere) colony.boundingSphere.radius += 1.5
     scene.add(colony)
-    if (patch.kind==='kelp'||patch.kind==='grass'||patch.kind==='leaf'||patch.kind==='fan') plants.push({mesh:colony,patch})
+    if (flexible) plants.push({mesh:colony,patches})
   }
   const occupied = habitat.map(p=>({x:p.x,z:p.z,radius:p.radius+(p.kind==='kelp'?.9:.35)}))
   function openGround(limit: number, gap = .8): [number, number] | null {
@@ -416,7 +441,7 @@ export function createOcean(
   const resize = () => {
     const w = Math.max(1, host.clientWidth)
     const h = Math.max(1, host.clientHeight)
-    const ratio = Math.min(window.devicePixelRatio || 1, window.innerWidth < 760 ? 1.25 : 1.7, Math.sqrt(2_100_000 / (w * h)))
+    const ratio = renderBudget.pixelRatio(w,h,window.devicePixelRatio || 1,window.innerWidth < 760)
     renderer.setPixelRatio(ratio)
     renderer.setSize(w, h)
     camera.aspect = w / h
@@ -494,14 +519,14 @@ export function createOcean(
     const pickup = collector.active
     const onboardView: OnboardView = pickup ? 'collection' : 'forward'
     // Switch immediately when collection begins or ends, even between regular frames.
-    if (onboardView === lastOnboardView && now - lastCapture < 125) return
+    if (onboardView === lastOnboardView && now - lastCapture < cameraCaptureInterval(renderBudget.scale)) return
     lastCapture = now
     renderer.getSize(renderSize)
     renderer.getDrawingBufferSize(bufferSize)
     renderer.getViewport(viewport)
-    const width = Math.max(1, Math.min(renderSize.x, Math.floor(renderSize.y * 16 / 9), 640))
-    const height = Math.max(1, Math.floor(width * 9 / 16))
     const pixelRatio = renderer.getPixelRatio()
+    const width = Math.max(1, Math.min(renderSize.x, Math.floor(renderSize.y * 16 / 9), feed.width / pixelRatio))
+    const height = Math.max(1, Math.floor(width * 9 / 16))
     const pixelWidth = Math.min(bufferSize.x, Math.max(1, Math.floor(width * pixelRatio)))
     const pixelHeight = Math.min(bufferSize.y, Math.max(1, Math.floor(height * pixelRatio)))
     if (pixelWidth < 2 || pixelHeight < 2) return
@@ -536,8 +561,10 @@ export function createOcean(
   }
 
   function animate(now: number) {
-    const dt = Math.min(Math.max(0, (now - last) / 1000), .05)
+    const frameMs = now - last
+    const dt = Math.min(Math.max(0, frameMs / 1000), .05)
     last = now
+    if (renderBudget.observe(frameMs, now)) resize()
     elapsed += dt
     reportClock += dt
     const s = read()
@@ -766,10 +793,9 @@ export function createOcean(
 
     // Ambient sway continues before Start, just like the marine fish animation.
     const ambientCurrent=waterCurrent(elapsed,s.currentStrength??DEFAULT_CURRENT)
-    for (const {mesh: plant,patch} of plants) {
-      const strength=patch.kind==='kelp'?.045:patch.kind==='fan'?.018:.035
-      plant.rotation.z=Math.sin(elapsed*patch.speed+patch.phase)*strength-ambientCurrent.x*.075
-      plant.rotation.x=Math.cos(elapsed*patch.speed*.8+patch.phase)*strength*.6+ambientCurrent.z*.075
+    for (const {mesh: plant,patches} of plants) {
+      patches.forEach((patch,index)=>plant.setMatrixAt(index,plantMatrix(patch,elapsed,ambientCurrent.x,ambientCurrent.z)))
+      plant.instanceMatrix.needsUpdate=true
     }
 
     if (s.running && current.speed > 0) {
@@ -837,6 +863,8 @@ export function createOcean(
     geometries.forEach((g) => g.dispose())
     sandTextures.map.dispose()
     sandTextures.bumpMap.dispose()
+    reefLight.dispose()
+    scene.traverse(o => { if (o instanceof THREE.InstancedMesh) o.dispose() })
     materials.forEach((m) => m.dispose())
     renderer.dispose()
     renderer.domElement.remove()
