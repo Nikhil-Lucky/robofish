@@ -58,6 +58,7 @@ function App() {
   }
   const [running, setRunning] = useState(false)
   const [visibility, setVisibility] = useState(85)
+  const [currentStrength, setCurrentStrength] = useState(35)
   const [view, setView] = useState<ViewMode>('orbit')
   const [mode, setMode] = useState<OceanSettings['mode']>('manual')
   const [drive, setDrive] = useState<Drive[]>([])
@@ -105,8 +106,8 @@ function App() {
   const host = useRef<HTMLDivElement>(null)
   const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:false, visionEpoch:0 })
   useEffect(() => {
-    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest }
-  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest])
+    settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest, currentStrength }
+  }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest, currentStrength])
 
   useEffect(() => {
     const node = host.current
@@ -190,6 +191,7 @@ function App() {
     setVisionNavigation(false)
     clearInputs()
     setVisibility(85)
+    setCurrentStrength(35)
     setView('orbit')
     setMode('manual')
     setCameraEnabled(true)
@@ -397,6 +399,10 @@ function App() {
                 <label htmlFor="clarity">Water visibility <strong>{visibility}%</strong></label>
                 <input id="clarity" type="range" min="10" max="100" value={visibility} onChange={(e) => setVisibility(Number(e.target.value))} />
                 <div className="scale"><span>Murky</span><span>Clear</span></div>
+                <label htmlFor="current-strength">Water current <strong>{currentStrength}%</strong></label>
+                <input id="current-strength" type="range" min="0" max="100" value={currentStrength} onChange={(e)=>setCurrentStrength(Number(e.target.value))}/>
+                <div className="scale"><span>Still</span><span>Strong</span></div>
+                <div className="scale"><span>Flow {telemetry.current?.speed.toFixed(2) ?? '0.00'} m/s</span><span>Heading {Math.round(telemetry.current?.heading ?? 0)}° (+Z = 0°)</span></div>
                 <div className="legend"><span><i className="fish-dot" /> Robotic fish</span><span><i className="waste-dot" /> Debris</span><span><i className="rock-dot" /> Obstacles</span></div>
               </div>
             </section>

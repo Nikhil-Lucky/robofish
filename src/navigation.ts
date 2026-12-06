@@ -251,9 +251,9 @@ export class Navigator {
       heading,
       path: this.path.map((p) => ({ ...p })),
       obstacles: this.barriers,
-      discovered: [...this.discovered.values()],
+      discovered: [...this.discovered.values()].map(d=>({...d})),
       inspected: [...this.inspected],
-      target: this.target,
+      target: this.target ? {...this.target} : null,
       targetSource: this.target ? this.visionAssisted && this.visionIds.has(this.target.id) ? 'YOLO' : 'Sensor' : null,
       status: this.status,
       distance: this.traveled,
@@ -318,6 +318,11 @@ export class Navigator {
     }
     if (found && !this.target && this.status === 'Searching' && !this.path.some(p=>p.y!==undefined && this.vertical && p.y>this.vertical.cruiseY+.05)) this.path = []
     if (this.target && this.inspected.has(this.target.id)) { this.target = null; this.path = []; this.status = 'Searching' }
+    // A target can drift while the robot travels. Replan from the current pose if
+    // the old approach no longer reaches it; do not mark it permanently failed.
+    if (!this.path.length && this.target && (distance(position,this.target)>3 || !segmentSafe(position,this.target,this.sensorRocks))) {
+      this.target=null;this.status='Searching'
+    }
     if (!this.path.length && this.target) {
       const delta = wrapAngle(Math.atan2(this.target.x - position.x, this.target.z - position.z) - heading)
       if (Math.abs(delta) > .08) return { heading: heading + Math.max(-1.8 * dt, Math.min(1.8 * dt, delta)), speed: 0 }

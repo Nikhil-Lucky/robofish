@@ -8,6 +8,8 @@ import type { PowerSnapshot, ReturnReason } from './power'
 import { Collector, STORAGE_CAPACITY } from './collection'
 import type { CollectionSnapshot } from './collection'
 import { movementAxes } from './movement'
+import { DEFAULT_CURRENT, waterCurrent, propulsionFactor, driftWaste } from './currents'
+import type { WaterCurrent } from './currents'
 import type { JoystickInput } from './movement'
 import type { Drive } from './movement'
 import { generateWorld } from './worldLayout'
@@ -23,8 +25,8 @@ import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNaviga
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
-export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot; power?: PowerSnapshot }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number }
+export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot; power?: PowerSnapshot; current?: WaterCurrent }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number; currentStrength?: number }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = WATER_SURFACE_Y
@@ -337,6 +339,20 @@ export function createOcean(
   sensorRocks.push({x:RISER.x,z:RISER.z,radius:RISER.radius})
   for (const y of RISER_HEIGHTS) obstacles.push({center:new THREE.Vector3(RISER.x,y,RISER.z),radius:RISER.radius})
   const debris = litterPositions.map(([x, z, type], id) => ({ x, z, id, label: debrisLabels[type] }))
+  const driftOrigins = debris.map(({x,z})=>({x,z}))
+  const driftBarriers = [...sensorRocks.map(o=>({...o,radius:o.radius+3.1})),{x:DOCK.x,z:DOCK.z,radius:3.4}]
+  let currentSeconds = 0
+  function moveDebris(current: WaterCurrent, dt: number) {
+    for (const item of debris) {
+      if (collector.has(item.id) || collector.active?.id === item.id) continue
+      const next = driftWaste(item,driftOrigins[item.id],litterPositions[item.id][2],current,dt,driftBarriers)
+      if (next.x===item.x && next.z===item.z) continue
+      item.x=next.x;item.z=next.z
+      const g=litterMeshes[item.id]
+      g.position.set(item.x,seabedHeight(item.x,item.z)+.28,item.z)
+      bottleBounds[item.id]?.setFromObject(g)
+    }
+  }
   const navigator = new Navigator(navBarriers, sensorRocks, debris, { cruiseY: CRUISE_Y, minY: hullRadius, maxY: NAV_DEPTH-hullRadius, obstacles: obstacles.map(o=>({x:o.center.x,y:o.center.y,z:o.center.z,radius:o.radius+hullRadius+.08})) })
   function startPickup(item: (typeof debris)[number]) {
     if (!power.operating || pendingReturn || collector.has(item.id) || collector.active || collector.full) return false
@@ -511,6 +527,8 @@ export function createOcean(
       lastResumeRequest = s.resumeRequest ?? 0
       lastEvidence = null
       resetCollection()
+      currentSeconds=0
+      debris.forEach((item,i)=>{Object.assign(item,driftOrigins[i]);bottleBounds[i]?.setFromObject(litterMeshes[i])})
       waterSamples = []
       waterClock = 1
       waterElapsed = 0
@@ -522,6 +540,10 @@ export function createOcean(
       lastCollectRequest = s.collectRequest
       lastMode = undefined
     }
+    if (s.running) currentSeconds+=dt
+    const current=waterCurrent(currentSeconds,s.currentStrength??DEFAULT_CURRENT)
+    const travelDt=dt*propulsionFactor(current,fish.rotation.y)
+    if (s.running) moveDebris(current,dt)
     if (lastMode !== s.mode) { navigator.interrupt(); lastMode = s.mode; reportClock = 1 }
 
     navigator.setVisionAssisted(s.visionNavigation)
@@ -581,12 +603,12 @@ export function createOcean(
       if(s.running && power.operating) stored = animateCollection(dt)
     } else if (s.running && power.returning) {
       proposed.copy(fish.position)
-      const action=power.update(fish.position,fish.rotation.y,dt)
+      const action=power.update(fish.position,fish.rotation.y,travelDt)
       turning=Math.abs(action.heading-fish.rotation.y)>.00001
       fish.rotation.y=action.heading
-      proposed.x+=Math.sin(fish.rotation.y)*action.speed*dt
-      proposed.z+=Math.cos(fish.rotation.y)*action.speed*dt
-      proposed.y+=action.verticalSpeed*dt
+      proposed.x+=Math.sin(fish.rotation.y)*action.speed*travelDt
+      proposed.z+=Math.cos(fish.rotation.y)*action.speed*travelDt
+      proposed.y+=action.verticalSpeed*travelDt
       const moved=fish.position.distanceTo(proposed)
       if(moved>0) {
         if(clearance(proposed)>=-1e-7 && proposed.y>=hullRadius-1e-7 && proposed.y<=NAV_DEPTH-hullRadius+1e-7) {
@@ -595,13 +617,13 @@ export function createOcean(
       }
     } else if (s.running && power.operating && s.mode === 'auto') {
       proposed.copy(fish.position)
-      const action = navigator.update(fish.position, fish.rotation.y, dt, s.visibility)
+      const action = navigator.update(fish.position, fish.rotation.y, travelDt, s.visibility)
       turning = Math.abs(action.heading - fish.rotation.y) > .00001
       fish.rotation.y = action.heading
       if (action.pickup && !startPickup(action.pickup)) {navigator.blocked();collector.notify("Pickup out of reach")}
-      proposed.x += Math.sin(fish.rotation.y) * action.speed * dt
-      proposed.z += Math.cos(fish.rotation.y) * action.speed * dt
-      proposed.y += (action.verticalSpeed ?? 0) * dt
+      proposed.x += Math.sin(fish.rotation.y) * action.speed * travelDt
+      proposed.z += Math.cos(fish.rotation.y) * action.speed * travelDt
+      proposed.y += (action.verticalSpeed ?? 0) * travelDt
       const moved = fish.position.distanceTo(proposed)
       if (moved > 0) {
         const oldClearance = clearance(fish.position)
@@ -618,10 +640,10 @@ export function createOcean(
     } else if (s.running && power.operating) {
       const { thrust, turn, vertical } = s.mode === 'cruise' ? {thrust:1.95,turn:.44,vertical:0} : movementAxes(s.drive,s.joystick)
       if(turn){fish.rotation.y += turn * dt;turning=true}
-      if (thrust || vertical) {
+      if (thrust || vertical || current.speed > 0) {
         proposed.copy(fish.position)
-        proposed.x+=Math.sin(fish.rotation.y)*thrust*dt
-        proposed.z+=Math.cos(fish.rotation.y)*thrust*dt
+        proposed.x+=(Math.sin(fish.rotation.y)*thrust*(1-.16*current.speed)+current.x*.45)*dt
+        proposed.z+=(Math.cos(fish.rotation.y)*thrust*(1-.16*current.speed)+current.z*.45)*dt
         proposed.y=Math.max(hullRadius,Math.min(NAV_DEPTH-hullRadius,proposed.y+vertical*dt))
         const nextClearance = clearance(proposed)
         const oldClearance = clearance(fish.position)
@@ -683,6 +705,7 @@ export function createOcean(
         stops,
         navigation: navigationSnapshot(),
         power: powerNow,
+        current,
         collection: collector.snapshot(),
         waterSamples,
         missionSeconds,
@@ -691,10 +714,18 @@ export function createOcean(
       })
     }
 
-    for (let i = 0; i < plants.length; i++) { plants[i].rotation.z = Math.sin(elapsed * .72 + i * .64) * .07; plants[i].rotation.x = Math.cos(elapsed * .54 + i * .37) * .045 }
+    for (let i = 0; i < plants.length; i++) { plants[i].rotation.z = Math.sin(currentSeconds * .72 + i * .64) * .07 - current.x*.24; plants[i].rotation.x = Math.cos(currentSeconds * .54 + i * .37) * .045 + current.z*.24 }
     updateMarine(dt,elapsed,fish.position)
 
-    plankton.position.y = Math.sin(elapsed * .19) * .4
+    if (s.running && current.speed > 0) {
+      for(let i=0;i<particles.length;i+=3){
+        particles[i]+=current.x*dt;particles[i+2]+=current.z*dt
+        if(particles[i]>100)particles[i]-=200;else if(particles[i]<-100)particles[i]+=200
+        if(particles[i+2]>100)particles[i+2]-=200;else if(particles[i+2]<-100)particles[i+2]+=200
+      }
+      pgeo.attributes.position.needsUpdate=true
+    }
+    plankton.position.y = Math.sin(currentSeconds * .19) * .4
     surface.position.y = NAV_DEPTH + Math.sin(elapsed * .5) * .05
 
     if (scene.fog instanceof THREE.FogExp2) scene.fog.density = .011 + (100 - s.visibility) * .00115
