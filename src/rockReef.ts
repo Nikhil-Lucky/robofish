@@ -7,7 +7,7 @@ export function reefRockPoint(t:number,a:number,variant:number):ReefPoint {
   const phase=variant*1.71
   const lobes=1+.085*Math.sin(3*a+phase)+.055*Math.cos(5*a-phase)
   const rawX=1.21*t*lobes*Math.cos(a), rawZ=1.12*t*lobes*Math.sin(a)
-  const relief=(.11*Math.sin(a*3+t*8+phase)+.07*Math.cos(a*7-t*11))*Math.sin(Math.PI*t)
+  const relief=(.14*Math.sin(a*3+t*8+phase)+.08*Math.cos(a*7-t*11)+.035*Math.sin(a*17+t*29+phase)+.022*Math.cos(a*31-t*41))*Math.sin(Math.PI*t)
   const y=-.70+1.43*Math.pow(Math.max(0,1-t*t),.43)+relief
   const scale=Math.min(1,Math.sqrt(Math.max(0,1.42**2-y*y))/Math.max(.001,Math.hypot(rawX,rawZ)))
   return {x:rawX*scale,y,z:rawZ*scale}

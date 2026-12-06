@@ -135,7 +135,7 @@ export function coralGeometry(random: Random, variant: number) {
         const theta = j / sides * Math.PI * 2
         const rough = taper * (1 + .075 * Math.sin(i * 2.8 + j * 1.9) + random() * .035)
         const point = center.clone().addScaledVector(frames.normals[i], Math.cos(theta) * rough).addScaledVector(frames.binormals[i], Math.sin(theta) * rough)
-        const color = base.clone().multiplyScalar(.69 + .28 * t + random() * .11)
+        const color = base.clone().lerp(new THREE.Color(0xe7d9b6), Math.pow(t,8)*(level===0?.48:.10)).multiplyScalar(.69 + .28 * t + random() * .11)
         row.push(builder.vertex(point.x, point.y, point.z, color))
       }
       if (prev.length) for (let j = 0; j < sides; j++) {
@@ -238,20 +238,20 @@ export function habitatGeometry(random: Random, kind: HabitatKind, variant: numb
     for(let j=0;j<sides;j++){const k=(j+1)%sides;b.triangle(rows[0][j],rows[0][k],rows[1][j]);b.triangle(rows[1][j],rows[0][k],rows[1][k])}
   }
   if(kind==='grass' || kind==='leaf') {
-    const count=kind==='grass'?46:17
+    const count=kind==='grass'?76:21
     for(let i=0;i<count;i++) {
       const a=random()*Math.PI*2,r=Math.sqrt(random())*.7,dir=random()*Math.PI*2,h=.38+random()*.65
       const x=Math.cos(a)*r,z=Math.sin(a)*r
-      ribbon(v(x,0,z),v(x+Math.cos(dir)*.23,h,z+Math.sin(dir)*.23),kind==='grass'?.021+random()*.028:.09+random()*.12,.12+random()*.23,dir,kind==='grass'?8:12)
+      ribbon(v(x,0,z),v(x+Math.cos(dir)*.23,h,z+Math.sin(dir)*.23),kind==='grass'?.012+random()*.018:.075+random()*.11,.12+random()*.23,dir,kind==='grass'?12:20)
     }
   } else if(kind==='kelp') {
-    for(let stalk=0;stalk<5;stalk++) {
-      const a=stalk*Math.PI*2/5+random()*.35,x=Math.cos(a)*.25,z=Math.sin(a)*.25,h=.62+random()*.42
-      const stem=(t:number)=>v(x+Math.cos(a)*t*t*.25,h*t,z+Math.sin(a)*t*t*.25)
-      for(let j=0;j<12;j++)tube(stem(j/12),stem((j+1)/12),.018,.015,5)
-      for(let j=0;j<13;j++) {
-        const t=.15+j*.061, p=stem(t), angle=a+j*2.39, length=(.18+random()*.19)*(1-t*.35)
-        ribbon(p,v(p.x+Math.cos(angle)*length,p.y+.07+random()*.09,p.z+Math.sin(angle)*length),.055+random()*.045,.06,angle,8)
+    for(let stalk=0;stalk<4;stalk++) {
+      const a=stalk*Math.PI*2/4+random()*.55,x=Math.cos(a)*.22,z=Math.sin(a)*.22,h=.72+random()*.32
+      const stem=(t:number)=>v(x+Math.cos(a)*t*t*.34+Math.sin(t*5+a)*.075*t,h*t,z+Math.sin(a)*t*t*.34)
+      for(let j=0;j<16;j++)tube(stem(j/16),stem((j+1)/16),.016,.013,7)
+      for(let j=0;j<8;j++) {
+        const t=.08+j*.091,p=stem(t),angle=a+j*2.39,length=.25+random()*.25
+        ribbon(p,v(p.x+Math.cos(angle)*length,Math.min(1.06,p.y+.22+random()*.22),p.z+Math.sin(angle)*length),.065+random()*.075,.14,angle,22)
       }
     }
   } else if(kind==='fan') {
@@ -278,7 +278,7 @@ export function habitatGeometry(random: Random, kind: HabitatKind, variant: numb
       for(let i=0;i<rows.length-1;i++)for(let j=0;j<12;j++){const n=(j+1)%12;b.triangle(rows[i][j],rows[i][n],rows[i+1][j]);b.triangle(rows[i+1][j],rows[i][n],rows[i+1][n])}
     }
   }
-  const geometry=kind==='coral'?coralGeometry(random,variant):b.geometry()
+  const geometry=kind==='coral'?coralGeometry(random,variant%2===1?4:variant):b.geometry()
   // Normalize dimensions so the placement clearance covers the complete mesh.
   const p=geometry.attributes.position
   let radius=0,minY=Infinity,maxY=-Infinity
@@ -290,7 +290,7 @@ export function habitatGeometry(random: Random, kind: HabitatKind, variant: numb
 
 // Broad, weathered reef outcrop: continuous lobed rock with mottled mineral/algal colours.
 export function reefRockGeometry(radius:number,variant:number) {
-  const b=new SurfaceBuilder(), rings=20,sides=64
+  const b=new SurfaceBuilder(), rings=38,sides=88
   const dark=new THREE.Color(0x354b42), stone=new THREE.Color(0x85816a), algae=new THREE.Color(0x657c40)
   const colorAt=(x:number,y:number,z:number)=>{
     const noise=.5+.24*Math.sin(x*12+z*9+variant)+.16*Math.cos(z*21-y*17)+.10*Math.sin(x*39+z*28)
@@ -318,22 +318,23 @@ export function reefRockGeometry(radius:number,variant:number) {
 
 // Rounded brain-like and bushy soft-coral colonies, distinct from thin branching coral.
 export function rockColonyGeometry(random:Random,kind:RockColonyKind,variant:number) {
-  if(kind!=='mound'&&kind!=='soft')return habitatGeometry(random,kind,variant)
+  if(kind==='soft')return habitatGeometry(random,'coral',variant%2===0?0:2)
+  if(kind!=='mound')return habitatGeometry(random,kind,variant)
   const b=new SurfaceBuilder()
-  const palette=kind==='mound'?[0xd6a24c,0xc57d43,0x8eaa53,0xc79179]:[0xdc8051,0xc95752,0xe7ad68,0xbc7597]
-  const base=new THREE.Color(palette[variant%4]);const count=kind==='mound'?9:19
+  const palette=[0xc9ac73,0xc18c55,0x8e9d52,0xc58e87]
+  const base=new THREE.Color(palette[variant%4]);const count=14
   for(let n=0;n<count;n++) {
     const a=n*2.39996,dist=n===0?0:Math.sqrt(random())*.65
     const cx=Math.cos(a)*dist,cz=Math.sin(a)*dist
-    const rr=(kind==='mound'?.30:.16)+random()*.13,h=(kind==='mound'?.45:.60)+random()*.35
-    const rings=10,sides=20;let prev:number[]=[]
+    const rr=.24+random()*.23,h=rr*(.55+random()*.5)
+    const rings=16,sides=30;let prev:number[]=[]
     for(let i=0;i<=rings;i++) {
       const t=i/rings,theta=t*Math.PI*.5,row:number[]=[]
       for(let j=0;j<sides;j++) {
         const phi=j/sides*Math.PI*2
-        const ridge=Math.sin(phi*(kind==='mound'?7:5)+theta*9+n)*Math.sin(theta*2)
-        const r=rr*Math.cos(theta)*(1+.11*ridge)
-        row.push(b.vertex(cx+Math.cos(phi)*r,Math.sin(theta)*h*(1+.05*ridge),cz+Math.sin(phi)*r,base.clone().multiplyScalar(.68+.24*t+.13*ridge+random()*.07)))
+        const ridge=Math.sin(phi*9+theta*15+Math.sin(phi*3+theta*8)*1.5+n)*Math.sin(theta*2)
+        const r=rr*Math.cos(theta)*(1+.12*ridge)
+        row.push(b.vertex(cx+Math.cos(phi)*r,Math.sin(theta)*h*(1+.18*ridge),cz+Math.sin(phi)*r,base.clone().multiplyScalar(.59+.23*t+.22*ridge+random()*.07)))
       }
       if(prev.length)for(let j=0;j<sides;j++){const k=(j+1)%sides;b.triangle(prev[j],prev[k],row[j]);b.triangle(prev[k],row[k],row[j])}
       prev=row

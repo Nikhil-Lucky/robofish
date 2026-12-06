@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createReefLighting } from './reefLighting'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Navigator, NAV_BOUND, segmentSafe } from './navigation'
 import { DOCK, PowerManager } from './power'
@@ -48,8 +49,9 @@ export function createOcean(
   readEvidence?: () => VisionEvidence | null,
 ) {
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0x0b495d)
-  scene.fog = new THREE.FogExp2(0x0b495d, 0.026)
+  scene.background = new THREE.Color(0x0a4153)
+  scene.fog = new THREE.FogExp2(0x0a4153, 0.026)
+  const reefLight = createReefLighting(scene, NAV_DEPTH)
 
   const camera = new THREE.PerspectiveCamera(53, 1, 0.1, 260)
   const onboardCamera = new THREE.PerspectiveCamera(68, 16 / 9, 0.08, 90)
@@ -60,7 +62,7 @@ export function createOcean(
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 760 ? 1.25 : 1.7))
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.32
+  renderer.toneMappingExposure = 1.15
   host.appendChild(renderer.domElement)
 
   const controls = new OrbitControls(camera, renderer.domElement)
@@ -68,15 +70,15 @@ export function createOcean(
   controls.minDistance = 8
   controls.maxDistance = 78
   controls.maxPolarAngle = Math.PI * 0.49
-  controls.target.set(0, 1.5, 0)
-  camera.position.set(18, 11, 24)
+  controls.target.set(0, 3.0, 2.6)
+  camera.position.set(14, 8.8, 27)
   controls.update()
 
-  scene.add(new THREE.HemisphereLight(0xa5eaff, 0x415c4a, 2.4))
-  const sun = new THREE.DirectionalLight(0xb7edff, 2.7)
+  scene.add(new THREE.HemisphereLight(0xa9e7f5, 0x293c28, 1.25))
+  const sun = new THREE.DirectionalLight(0xd8f5ef, 3.6)
   sun.position.set(-16, 32, 14)
   scene.add(sun)
-  const fill = new THREE.DirectionalLight(0x2b9db7, 1.2)
+  const fill = new THREE.DirectionalLight(0x398ba4, .65)
   fill.position.set(22, 7, -18)
   scene.add(fill)
 
@@ -97,7 +99,7 @@ export function createOcean(
   let lastResumeRequest = 0
 
   const sandTextures = createSandTextures()
-  const floorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: sandTextures.map, bumpMap: sandTextures.bumpMap, bumpScale: .09 })
+  const floorMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: sandTextures.map, bumpMap: sandTextures.bumpMap, bumpScale: .09 }), 'sand')
   for (let tz = -1; tz <= 1; tz++) {
     for (let tx = -1; tx <= 1; tx++) {
       const sand = new THREE.PlaneGeometry(80, 80, 56, 56)
@@ -122,15 +124,15 @@ export function createOcean(
 
   const surface = new THREE.Mesh(
     new THREE.PlaneGeometry(320, 320),
-    new THREE.MeshBasicMaterial({ color: 0x65c5d1, transparent: true, opacity: .1, side: THREE.DoubleSide, depthWrite: false }),
+    reefLight.surfaceMaterial,
   )
   surface.rotation.x = -Math.PI / 2
   surface.position.y = NAV_DEPTH
   scene.add(surface)
 
   const rocks = world.rocks
-  const stoneMaterial = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97,side:THREE.DoubleSide})
-  const attachedMaterial = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,side:THREE.DoubleSide})
+  const stoneMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.97,side:THREE.DoubleSide}), 'stone')
+  const attachedMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,side:THREE.DoubleSide}), 'coral')
   const rockKinds: RockColonyKind[] = ['mound','soft','fan','sponge','coral']
   const attachedTemplates = new Map<string,THREE.BufferGeometry>()
   for(const kind of rockKinds)for(let i=0;i<4;i++)attachedTemplates.set(`${kind}:${i}`,rockColonyGeometry(rand,kind,i))
@@ -172,7 +174,8 @@ export function createOcean(
   let habitatSeed=9187
   const habitatRandom=()=>{habitatSeed=(Math.imul(1664525,habitatSeed)+1013904223)>>>0;return habitatSeed/4294967296}
   const habitat = habitatLayout(rocks, world.litter, NAV_BOUND, DOCK, RISER, habitatRandom)
-  const reefMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, side: THREE.DoubleSide })
+  const reefMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, side: THREE.DoubleSide }), 'coral')
+  const vegetationMaterial = reefLight.decorate(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .68, side: THREE.DoubleSide }), 'plant')
   const templates = new Map<string, THREE.BufferGeometry>()
   const plants: { mesh: THREE.Mesh; patch: HabitatPatch }[] = []
   const kinds: HabitatKind[] = ['kelp', 'grass', 'fan', 'coral', 'sponge', 'leaf']
@@ -181,7 +184,7 @@ export function createOcean(
   for (const patch of habitat) {
     const geometry = templates.get(`${patch.kind}:${patch.variant}`)
     if (!geometry) continue
-    const colony = new THREE.Mesh(geometry,reefMaterial)
+    const colony = new THREE.Mesh(geometry,patch.kind==='kelp'||patch.kind==='grass'||patch.kind==='leaf' ? vegetationMaterial : reefMaterial)
     colony.position.set(patch.x,seabedHeight(patch.x,patch.z)-.035,patch.z)
     colony.scale.set(patch.radius,patch.height,patch.radius)
     colony.rotation.y=patch.angle
@@ -775,6 +778,7 @@ export function createOcean(
     }
     plankton.position.y = Math.sin(currentSeconds * .19) * .4
     surface.position.y = NAV_DEPTH + Math.sin(elapsed * .5) * .05
+    reefLight.update(elapsed,s.visibility)
 
     if (scene.fog instanceof THREE.FogExp2) scene.fog.density = .011 + (100 - s.visibility) * .00115
 
