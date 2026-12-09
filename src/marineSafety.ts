@@ -1,4 +1,4 @@
-export type MarinePoint = { x: number; y: number; z: number }
+export type MarinePoint = { x: number; y: number; z: number; radius?: number }
 export type MarineSnapshot = { nearby: number; nearest: number | null; holds: number; waiting: boolean }
 export const MARINE_RADIUS = 3.6
 export const ARM_RADIUS = 1.6
@@ -12,14 +12,15 @@ export function nearestOnSegment(a: MarinePoint,b: MarinePoint,p: MarinePoint): 
 }
 export function marineMovementSafe(a: MarinePoint,b: MarinePoint,fish: readonly MarinePoint[],radius=MARINE_RADIUS) {
   return fish.every(p=>{
+    const buffer=radius+(p.radius??0)
     const initial=distance(a,p)
     // A robot already inside the buffer may move only monotonically away.
-    if(initial<radius) return distance(b,p)>initial+1e-8 && (a.x-p.x)*(b.x-a.x)+(a.y-p.y)*(b.y-a.y)+(a.z-p.z)*(b.z-a.z)>=-1e-8
-    return distance(nearestOnSegment(a,b,p),p)>=radius-1e-8
+    if(initial<buffer) return distance(b,p)>initial+1e-8 && (a.x-p.x)*(b.x-a.x)+(a.y-p.y)*(b.y-a.y)+(a.z-p.z)*(b.z-a.z)>=-1e-8
+    return distance(nearestOnSegment(a,b,p),p)>=buffer-1e-8
   })
 }
 export function marinePickupSafe(a: MarinePoint,b: MarinePoint,fish: readonly MarinePoint[]) {
-  return fish.every(p=>distance(p,a)>=MARINE_RADIUS && distance(p,nearestOnSegment(a,b,p))>=ARM_RADIUS)
+  return fish.every(p=>distance(p,a)>=MARINE_RADIUS+(p.radius??0) && distance(p,nearestOnSegment(a,b,p))>=ARM_RADIUS+(p.radius??0))
 }
 export function marineSnapshot(position: MarinePoint,fish: readonly MarinePoint[],holds: number,waiting: boolean): MarineSnapshot {
   const nearby=fish.map(p=>distance(position,p)).filter(d=>d<=MARINE_RANGE)

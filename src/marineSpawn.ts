@@ -6,10 +6,10 @@ import { MARINE_RADIUS } from './marineSafety'
 import type { MarinePoint } from './marineSafety'
 
 export const MARINE_BOUND = NAV_BOUND - 7
-export function validMarinePosition(x: number, y: number, z: number, rocks: readonly Rock[]) {
-  return Math.abs(x)<MARINE_BOUND && Math.abs(z)<MARINE_BOUND && y>=1.9 && y<=9.3 &&
-    Math.hypot(x-RISER.x,z-RISER.z)>RISER.radius+.9 &&
-    rocks.every(([rx,rz,r])=>Math.hypot(x-rx,y-r*.48,z-rz)>r*1.45+.9)
+export function validMarinePosition(x: number, y: number, z: number, rocks: readonly Rock[], extra = 0) {
+  return Math.abs(x)<MARINE_BOUND-extra && Math.abs(z)<MARINE_BOUND-extra && y>=1.9 && y<=9.3 &&
+    Math.hypot(x-RISER.x,z-RISER.z)>RISER.radius+.9+extra &&
+    rocks.every(([rx,rz,r])=>Math.hypot(x-rx,y-r*.48,z-rz)>r*1.45+.9+extra)
 }
 export function marineSpawn(index: number, rocks: readonly Rock[], occupied: readonly MarinePoint[], random: () => number = Math.random): MarinePoint {
   const allowed = (x:number,y:number,z:number) => validMarinePosition(x,y,z,rocks) &&
