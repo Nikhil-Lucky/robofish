@@ -21,6 +21,7 @@ import MissionReportPanel from './MissionReportPanel'
 import { downloadMissionReport } from './missionReport'
 import type { MissionReportInput } from './missionReport'
 import './final-layout.css'
+import ThreatPanel from './ThreatPanel'
 
 const StableWaterQualityPanel = memo(WaterQualityPanel)
 const StableDetectionPanel = memo(DetectionPanel)
@@ -246,10 +247,12 @@ function App() {
   }
 
   const powerOperating = !telemetry.power || telemetry.power.state === 'Operating'
-  const canCollect = powerOperating && running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.onboard ?? 0) < (telemetry.collection?.capacity ?? 12) && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
+  const canCollect = powerOperating && !telemetry.threat?.emergency && running && mode === 'manual' && !telemetry.collection?.active && (telemetry.collection?.onboard ?? 0) < (telemetry.collection?.capacity ?? 12) && (telemetry.collection?.collected.length ?? 0) < sceneCounts.waste
   const collectionMessage = telemetry.collection?.active ? `Collecting ${telemetry.collection.active.label.toLowerCase()}` : telemetry.collection?.message
   const status = !running
     ? 'Standby'
+    : telemetry.threat?.emergency && powerOperating
+      ? telemetry.threat.action
     : !powerOperating && telemetry.power
       ? telemetry.power.state
     : telemetry.collection?.active
@@ -266,12 +269,12 @@ function App() {
     missionSeconds: telemetry.missionSeconds, missionDistance: telemetry.missionDistance,
     depth: telemetry.depth, speed: telemetry.speed, clearance: telemetry.clearance,
     stops: telemetry.stops, navigation: telemetry.navigation, collection: telemetry.collection,
-    waterSamples: telemetry.waterSamples, missionLog: telemetry.missionLog, power: telemetry.power,
+    waterSamples: telemetry.waterSamples, missionLog: telemetry.missionLog, power: telemetry.power, threat: telemetry.threat,
   }
   const hasMissionData = Boolean(telemetry.missionLog?.samples.length)
   const powerState = telemetry.power?.state ?? 'Operating'
   const remaining = sceneCounts.waste - (telemetry.collection?.collected.length ?? 0)
-  const canResume = powerState === 'Docked' && telemetry.power?.ready === true && remaining > 0 && telemetry.power.reason !== 'Mission complete'
+  const canResume = !telemetry.threat?.emergency && (telemetry.threat?.health ?? 100) >= 80 && powerState === 'Docked' && telemetry.power?.ready === true && remaining > 0 && telemetry.power.reason !== 'Mission complete'
   const dockActionLabel = canResume ? 'Resume mission' : powerState === 'Operating' ? 'Return to dock' : powerState === 'Docked' && telemetry.power?.ready ? 'Docked' : powerState
   const dockActionEnabled = running && (powerState === 'Operating' || canResume)
 
@@ -449,6 +452,7 @@ function App() {
                 <p className="hint" role="status">{telemetry.marine?.waiting ? 'Waiting for marine life to clear' : 'Marine life protection enabled - simulated proximity sensing.'}</p>
               </div>
             </section>
+                <ThreatPanel data={telemetry.threat} />
               </div>
               <div className="dashboard-card-stack">
                 <StableWaterQualityPanel samples={telemetry.waterSamples} />

@@ -2,6 +2,9 @@ import type { WaterSample } from './waterQuality'
 import type { PowerState } from './power'
 
 export type MissionSample = WaterSample & {
+  threatLevel?: import('./threatProtection').ThreatLevel
+  robotHealth?: number
+  threatEncounters?: number
   onboardCount?: number
   unloadedCount?: number
   dockVisits?: number

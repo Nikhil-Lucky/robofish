@@ -6,7 +6,7 @@ export const LOW_BATTERY = 30
 export const UNLOAD_SECONDS = 3
 export const CHARGE_RATE = 8
 export type PowerState = 'Operating' | 'Returning to dock' | 'Docked' | 'Unloading' | 'Charging' | 'Dock route blocked' | 'Battery depleted'
-export type ReturnReason = 'Low battery' | 'Storage full' | 'Manual request' | 'Mission complete'
+export type ReturnReason = 'Low battery' | 'Storage full' | 'Manual request' | 'Mission complete' | 'Marine threat'
 export type PowerSnapshot = { percent: number; state: PowerState; reason: ReturnReason | null; distanceToDock: number; path: Waypoint[]; serviceProgress: number; ready: boolean; dockVisits: number }
 export type PowerAction = { heading: number; speed: number; verticalSpeed: number }
 export class PowerManager {
@@ -34,6 +34,12 @@ export class PowerManager {
     this.ready = false
     this.serviceElapsed = 0
     this.reason = reason
+    this.path = route?.map(p=>({...p})) ?? []
+    this.state = route ? 'Returning to dock' : 'Dock route blocked'
+    return Boolean(route)
+  }
+  replan(route: Waypoint[] | null) {
+    if (!this.returning && this.state !== 'Dock route blocked') return false
     this.path = route?.map(p=>({...p})) ?? []
     this.state = route ? 'Returning to dock' : 'Dock route blocked'
     return Boolean(route)
@@ -69,7 +75,7 @@ export class PowerManager {
       this.percent = Math.min(100, this.percent + CHARGE_RATE * dt)
       if (this.percent >= 100 - 1e-8) {
         this.percent = 100; this.state = 'Docked'; this.ready = true
-        if (autoResume && this.reason !== 'Manual request' && this.reason !== 'Mission complete') this.resume()
+        if (autoResume && this.reason !== 'Manual request' && this.reason !== 'Mission complete' && this.reason !== 'Marine threat') this.resume()
       }
     }
   }

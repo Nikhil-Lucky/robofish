@@ -4,10 +4,12 @@ import { POLLUTION_CELL, pollutionZones, type NavigationSnapshot } from './navig
 import type { WaterSample } from './waterQuality'
 import type { MissionLogSnapshot } from './missionLog'
 import type { PowerSnapshot } from './power'
+import type { ThreatSnapshot } from './threatProtection'
 
 export type MissionReportInput = {
   environment?: EnvironmentId
   power?: PowerSnapshot
+  threat?: ThreatSnapshot
   total: number
   running: boolean
   mode: 'manual' | 'auto' | 'cruise'
@@ -39,7 +41,8 @@ export function createMissionReport(input: MissionReportInput, exportedAt: strin
   const zones = pollutionZones(input.navigation?.discovered ?? items,input.navigation?.inspected ?? items.map(item=>item.id))
   return {
     pollutionMap: { cellSizeM: POLLUTION_CELL, source: 'Discovered debris only; blank cells are unknown', zones, remainingHotspots: zones.filter(zone=>zone.remaining>=3).length },
-    project: 'RoboFish', schemaVersion: 5, exportedAt,
+    project: 'RoboFish', schemaVersion: 6, exportedAt,
+    marineThreat: input.threat ?? null,
     batteryPercent: input.power ? rounded(input.power.percent) : null, powerState: input.power?.state ?? null, dockReturnReason: input.power?.reason ?? null,
     onboardWaste: input.collection?.onboard ?? null, unloadedWaste: input.collection?.unloaded ?? null, storageCapacity: input.collection?.capacity ?? null, dockVisits: input.power?.dockVisits ?? null,
     environment: 'Software simulation', waterEnvironment: environments[input.environment ?? 'ocean'].label, mode: input.mode,
@@ -69,7 +72,7 @@ const csvCell = (value: string | number | boolean | null | undefined) => {
   return `"${str.replace(/"/g, '""')}"`
 }
 // A single rectangular table: summary, category totals, sensor history and individual pickups.
-const columns = ['record_type','metric','value','unit','mission_time_s','x_m','z_m','depth_m','speed_m_s','clearance_m','visibility_percent','ph','turbidity_ntu','temperature_c','dissolved_oxygen_mg_l','distance_m','safety_stops','route_plans','located_count','collected_count','remaining_count','mode','navigation_mode','item_id','item_category','collection_source','blocked','heading_deg','battery_percent','power_state','onboard_count','unloaded_count','dock_visits','zone_detected_count','zone_collected_count','zone_remaining_count'] as const
+const columns = ['record_type','metric','value','unit','mission_time_s','x_m','z_m','depth_m','speed_m_s','clearance_m','visibility_percent','ph','turbidity_ntu','temperature_c','dissolved_oxygen_mg_l','distance_m','safety_stops','route_plans','located_count','collected_count','remaining_count','mode','navigation_mode','item_id','item_category','collection_source','blocked','heading_deg','battery_percent','power_state','onboard_count','unloaded_count','dock_visits','zone_detected_count','zone_collected_count','zone_remaining_count','threat_level','robot_health_percent','threat_encounters'] as const
 type Row = Partial<Record<typeof columns[number], string | number | boolean | null>>
 export function missionCsv(r: MissionReport) {
   const rows: Row[] = []
@@ -77,6 +80,7 @@ export function missionCsv(r: MissionReport) {
   summary('Project',r.project); summary('Exported at UTC',r.exportedAt); summary('Environment',r.environment); summary('Water environment',r.waterEnvironment)
   summary('Battery',r.batteryPercent,'%'); summary('Power state',r.powerState); summary('Dock return reason',r.dockReturnReason);
   summary('Onboard waste',r.onboardWaste,'items'); summary('Unloaded waste',r.unloadedWaste,'items'); summary('Storage capacity',r.storageCapacity,'items'); summary('Dock visits',r.dockVisits,'count');
+  if(r.marineThreat){const t=r.marineThreat;summary('Robot hull health',rounded(t.health),'%');summary('Marine encounters',t.encounters,'count');summary('High risk encounters',t.highEncounters,'count');summary('Emergency retreats',t.retreats,'count');summary('Emergency dock requests',t.returns,'count');summary('Simulated hull contacts',t.contacts,'count');for(const e of t.events)rows.push({record_type:'marine_event',mission_time_s:e.seconds,metric:e.message,threat_level:e.level})}
   summary('Movement mode',r.mode); summary('Navigation mode',r.navigationMode); summary('Status',r.status); summary('Running',r.running)
   summary('Active mission time',r.activeSimulationSeconds,'s'); summary('Distance travelled',r.distanceTravelledM,'m')
   summary('Depth',r.depthM,'m'); summary('Speed',r.speedMps,'m/s'); summary('Clearance',r.clearanceM,'m'); summary('Visibility',r.visibilityPercent,'%')
@@ -90,7 +94,7 @@ export function missionCsv(r: MissionReport) {
     const s=r.latestWaterReading
     rows.push({record_type:'latest_water_reading',x_m:s.x,z_m:s.z,depth_m:s.depth,ph:s.ph,turbidity_ntu:s.turbidity,temperature_c:s.temperature,dissolved_oxygen_mg_l:s.oxygen})
   }
-  for (const s of r.missionSamples) rows.push({record_type:'sensor_sample',mission_time_s:s.seconds,x_m:s.x,z_m:s.z,depth_m:s.depth,speed_m_s:s.speedMps,clearance_m:s.clearanceM,visibility_percent:s.visibilityPercent,ph:s.ph,turbidity_ntu:s.turbidity,temperature_c:s.temperature,dissolved_oxygen_mg_l:s.oxygen,distance_m:s.distanceM,safety_stops:s.safetyStops,route_plans:s.routePlans,located_count:s.located,collected_count:s.collected,remaining_count:s.remaining,mode:s.mode,navigation_mode:s.navigationMode,blocked:s.blocked,heading_deg:s.headingDeg,battery_percent:s.batteryPercent===undefined?undefined:rounded(s.batteryPercent),power_state:s.powerState,onboard_count:s.onboardCount,unloaded_count:s.unloadedCount,dock_visits:s.dockVisits})
+  for (const s of r.missionSamples) rows.push({record_type:'sensor_sample',mission_time_s:s.seconds,x_m:s.x,z_m:s.z,depth_m:s.depth,speed_m_s:s.speedMps,clearance_m:s.clearanceM,visibility_percent:s.visibilityPercent,ph:s.ph,turbidity_ntu:s.turbidity,temperature_c:s.temperature,dissolved_oxygen_mg_l:s.oxygen,distance_m:s.distanceM,safety_stops:s.safetyStops,route_plans:s.routePlans,located_count:s.located,collected_count:s.collected,remaining_count:s.remaining,mode:s.mode,navigation_mode:s.navigationMode,blocked:s.blocked,heading_deg:s.headingDeg,battery_percent:s.batteryPercent===undefined?undefined:rounded(s.batteryPercent),power_state:s.powerState,onboard_count:s.onboardCount,unloaded_count:s.unloadedCount,dock_visits:s.dockVisits,threat_level:s.threatLevel,robot_health_percent:s.robotHealth===undefined?undefined:rounded(s.robotHealth),threat_encounters:s.threatEncounters})
   for (const item of r.collectedItems) rows.push({record_type:'collected_item',mission_time_s:item.collectedAtSeconds,x_m:item.xM,z_m:item.zM,depth_m:item.itemDepthM,item_id:item.id,item_category:item.category,collection_source:item.source})
   return [columns.join(','), ...rows.map(row => columns.map(key => csvCell(row[key])).join(','))].join('\r\n') + '\r\n'
 }
