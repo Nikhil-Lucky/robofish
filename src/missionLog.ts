@@ -5,6 +5,9 @@ export type MissionSample = WaterSample & {
   threatLevel?: import('./threatProtection').ThreatLevel
   robotHealth?: number
   threatEncounters?: number
+  defenceActive?: boolean
+  lockdown?: boolean
+  defenceActivations?: number
   onboardCount?: number
   unloadedCount?: number
   dockVisits?: number

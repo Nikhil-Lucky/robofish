@@ -99,10 +99,10 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
     const heading=random()*Math.PI*2;group.rotation.y=heading;scene.add(group)
     swimmers.push({group,tail,steering:newSwimState(heading),speed:profile.speed,phase:random()*Math.PI*2,radius:profile.radius,species})
   }
-  function updateMarine(dt:number,elapsed:number,robot:THREE.Vector3,pickup?:THREE.Vector3) {
+  function updateMarine(dt:number,elapsed:number,robot:THREE.Vector3,pickup?:THREE.Vector3,deterrent=false) {
     for(const fish of swimmers) {
       const p=fish.group.position
-      const {position,turn}=advanceMarineSwimmer(fish.steering,p,dt,fish.speed,fish.radius,rocks,robot,random,pickup)
+      const {position,turn}=advanceMarineSwimmer(fish.steering,p,dt,fish.speed,fish.radius,rocks,robot,random,pickup,deterrent&&fish.species==='reef-shark')
       p.set(position.x,position.y,position.z)
       const {heading,pitch}=fish.steering
       fish.group.rotation.set(-pitch,heading,-Math.max(-.5,Math.min(.5,turn))*.18,'YXZ')

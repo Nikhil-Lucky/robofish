@@ -326,6 +326,11 @@ export function createOcean(
   const lamp = new THREE.PointLight(0x7ceaff, 5, 8, 2)
   lamp.position.set(0, 0, 1.8)
   fish.add(lamp)
+  // Visible simulation indicator only: three lightweight translucent rings.
+  const defenceField=new THREE.Group();fish.add(defenceField);defenceField.visible=false
+  const fieldMat=new THREE.MeshBasicMaterial({color:0x58dfff,transparent:true,opacity:.42,depthWrite:false})
+  const fieldGeometry=new THREE.TorusGeometry(2.8,.035,6,48)
+  for(let i=0;i<3;i++){const ring=new THREE.Mesh(fieldGeometry,fieldMat);if(i===1)ring.rotation.x=Math.PI/2;if(i===2)ring.rotation.y=Math.PI/2;defenceField.add(ring)}
 
   // A deployable simulated grabber and a compact storage pod beneath the hull.
   const bay = mesh(new THREE.BoxGeometry(.76, .34, 1.05), dark, fish, 0, -.66, -.12)
@@ -562,6 +567,8 @@ export function createOcean(
     renderer.setViewport(0, 0, width, height)
     renderer.setScissor(0, 0, width, height)
     renderer.setScissorTest(true)
+    const fieldWasVisible=defenceField.visible
+    defenceField.visible=false // UI-only indicator must not contaminate AI camera frames.
     try {
       renderer.render(scene, onboardCamera)
       feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
@@ -569,6 +576,7 @@ export function createOcean(
       onFrame?.(onboardView, onboardView==='forward' ? projectWaste(now) : null)
       if (!hasFrame) { hasFrame = true; onFirstFrame() }
     } finally {
+      defenceField.visible=fieldWasVisible
       renderer.setViewport(viewport)
       renderer.setScissor(captureScissor)
       renderer.setScissorTest(wasScissor)
@@ -625,11 +633,11 @@ export function createOcean(
     const travelDt=dt*propulsionFactor(current,fish.rotation.y)
     if (s.running) moveDebris(current,dt)
     // Ambient life uses the render clock; only the robot mission obeys Start/Pause.
-    marineLife.update(dt,elapsed,fish.position,collector.active ? pickupOrigin : currentSeconds<marineHoldUntil ? marineTarget : undefined)
+    marineLife.update(dt,elapsed,fish.position,collector.active ? pickupOrigin : currentSeconds<marineHoldUntil ? marineTarget : undefined,s.running&&threat.fieldActive&&(power.operating||power.returning))
     marinePickupBlocked=false
     const largeAnimals=marineLife.largeAnimals()
     const allMarine=marineLife.positions()
-    threat.observe(fish.position,largeAnimals,dt,missionSeconds,s.running,power.atDock)
+    threat.observe(fish.position,largeAnimals,dt,missionSeconds,s.running,power.atDock,power.operating||power.returning)
     if(s.running && (power.operating || power.returning) && threat.emergency && collector.active) {
       const cancelled=collector.cancel('Collection stopped - large marine threat')
       if(cancelled) {
@@ -792,9 +800,12 @@ export function createOcean(
 
     tail.rotation.y = s.running && (speed > 0 || turning) ? Math.sin(elapsed * 8) * .42 : 0
 
+    defenceField.visible=s.running&&threat.fieldActive
+    if(defenceField.visible){defenceField.rotation.y=elapsed*.65;defenceField.scale.setScalar(1+.07*Math.sin(elapsed*4));fieldMat.opacity=.36+.12*Math.sin(elapsed*5)}
+
     const activeMission = s.running && (power.operating || power.returning || power.servicing || serviceFrame || returnReplan)
     if (activeMission) {
-      if (!serviceFrame) power.consume(dt,previousPosition.distanceTo(fish.position),s.cameraEnabled,s.visionNavigation,Boolean(collector.active),turning)
+      if (!serviceFrame) power.consume(dt,previousPosition.distanceTo(fish.position),s.cameraEnabled,s.visionNavigation,Boolean(collector.active),turning,threat.fieldActive)
       missionSeconds += dt
       missionDistance += previousPosition.distanceTo(fish.position)
     }
@@ -810,7 +821,7 @@ export function createOcean(
       const cargo = collector.snapshot()
       const count = cargo.collected.length
       const sample = sampleWater({ environment, x: fish.position.x, z: fish.position.z, depth: NAV_DEPTH - fish.position.y, visibility: s.visibility, seconds: missionSeconds })
-      missionLog.record({ ...sample, seconds: Number(missionSeconds.toFixed(3)), distanceM: missionDistance, speedMps: speed, clearanceM: Math.max(0, clearance(fish.position)), visibilityPercent: s.visibility, headingDeg: ((fish.rotation.y * 180 / Math.PI) % 360 + 360) % 360, blocked, safetyStops: stops, routePlans: nav.plans, located: nav.discovered.length, collected: count, remaining: sceneCounts.waste - count, mode: s.mode, navigationMode: s.visionNavigation ? 'yolo-assisted' : 'sensor-guided', batteryPercent: powerNow.percent, powerState: powerNow.state, onboardCount: cargo.onboard, unloadedCount: cargo.unloaded, dockVisits: powerNow.dockVisits, threatLevel: threat.snapshot().level, robotHealth: threat.snapshot().health, threatEncounters: threat.snapshot().encounters }, Boolean(stored) || !activeMission || !wasRunning || powerChanged)
+      missionLog.record({ ...sample, seconds: Number(missionSeconds.toFixed(3)), distanceM: missionDistance, speedMps: speed, clearanceM: Math.max(0, clearance(fish.position)), visibilityPercent: s.visibility, headingDeg: ((fish.rotation.y * 180 / Math.PI) % 360 + 360) % 360, blocked, safetyStops: stops, routePlans: nav.plans, located: nav.discovered.length, collected: count, remaining: sceneCounts.waste - count, mode: s.mode, navigationMode: s.visionNavigation ? 'yolo-assisted' : 'sensor-guided', batteryPercent: powerNow.percent, powerState: powerNow.state, onboardCount: cargo.onboard, unloadedCount: cargo.unloaded, dockVisits: powerNow.dockVisits, threatLevel: threat.snapshot().level, robotHealth: threat.snapshot().health, threatEncounters: threat.snapshot().encounters, defenceActive: threat.fieldActive, lockdown: threat.snapshot().lockdown, defenceActivations: threat.snapshot().fieldActivations }, Boolean(stored) || !activeMission || !wasRunning || powerChanged)
       if (wasRunning !== activeMission || stored || powerChanged) reportClock = 1
     }
     wasRunning = activeMission

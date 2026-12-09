@@ -53,11 +53,11 @@ export function chooseMarineGoal(p:MarinePoint,heading:number,radius:number,rock
 
 // Smooth angular motion, persistent waypoints, and forward travel only once
 // aligned. No repulsive-vector cancellation or per-frame random goal changes.
-export function advanceMarineSwimmer(state:SwimState,p:MarinePoint,dt:number,speed:number,radius:number,rocks:readonly Rock[],robot:MarinePoint,random:()=>number,pickup?:MarinePoint) {
+export function advanceMarineSwimmer(state:SwimState,p:MarinePoint,dt:number,speed:number,radius:number,rocks:readonly Rock[],robot:MarinePoint,random:()=>number,pickup?:MarinePoint,deterrent=false) {
   if(dt<=0)return {position:p,turn:0}
   const threat=pickup?nearestOnSegment(robot,pickup,p):robot
   const arm=pickup?threat:undefined
-  const nearby=distance(p,threat)<5.2+radius || distance(p,robot)<5.2+radius
+  const nearby=distance(p,threat)<5.2+radius || distance(p,robot)<(deterrent?14:5.2)+radius
   const retreatFrom=distance(p,threat)<=distance(p,robot)?threat:robot
   const goalUnsafe=state.goal!==null&&nearby&&(!safeAgainst(p,state.goal,robot,radius,arm)||distance(state.goal,retreatFrom)<distance(p,retreatFrom)+.8)
   if(goalUnsafe){state.goal=null;state.blockedFor=0}

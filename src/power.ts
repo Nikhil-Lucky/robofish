@@ -23,9 +23,9 @@ export class PowerManager {
   get atDock() { return this.state === 'Docked' || this.state === 'Unloading' || this.state === 'Charging' }
   get servicing() { return this.state === 'Unloading' || this.state === 'Charging' || (this.state === 'Docked' && !this.ready) }
   get low() { return this.percent <= LOW_BATTERY }
-  consume(dt: number, metres: number, camera: boolean, vision: boolean, collecting: boolean, turning: boolean) {
+  consume(dt: number, metres: number, camera: boolean, vision: boolean, collecting: boolean, turning: boolean, deterrent = false) {
     if (!this.operating && !this.returning) return
-    const rate = .006 + (camera ? .005 : 0) + (vision ? .004 : 0) + (collecting ? .035 : 0) + (turning ? .008 : 0)
+    const rate = .006 + (camera ? .005 : 0) + (vision ? .004 : 0) + (collecting ? .035 : 0) + (turning ? .008 : 0) + (deterrent ? .12 : 0)
     this.percent = Math.max(0, this.percent - Math.max(0, dt) * rate - Math.max(0, metres) * .035)
     if (this.percent === 0) { this.state = 'Battery depleted'; this.path = [] }
   }
