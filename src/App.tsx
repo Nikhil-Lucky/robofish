@@ -22,6 +22,7 @@ import { downloadMissionReport } from './missionReport'
 import type { MissionReportInput } from './missionReport'
 import './final-layout.css'
 import ThreatPanel from './ThreatPanel'
+import MissionStatisticsPanel from './MissionStatisticsPanel'
 
 const StableWaterQualityPanel = memo(WaterQualityPanel)
 const StableDetectionPanel = memo(DetectionPanel)
@@ -528,6 +529,8 @@ function App() {
             </div>
           </div>
         </div>
+
+        <MissionStatisticsPanel samples={telemetry.missionLog?.samples} pickups={telemetry.missionLog?.pickups} total={sceneCounts.waste} running={reportData.running} />
 
         <footer className="project-footer">
           <div className="footer-project">
