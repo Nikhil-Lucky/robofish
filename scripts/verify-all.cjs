@@ -6,7 +6,7 @@ const root = path.resolve(__dirname,'..')
 const suites = [
   'stability','prototype','vertical','joystick-vision','power','service',
   'pollution','industrial-dock','currents','marine','marine-model','ambient-marine',
-  'large-marine','reef-realism','rock-reef','reef-lighting','environments','render-budget','replay',
+  'large-marine','marine-swimming','reef-realism','rock-reef','reef-lighting','environments','render-budget','replay',
 ]
 let passed = 0
 for (const name of suites) {

@@ -22,10 +22,11 @@ try {
     }
     assert.equal(occupied.length,22)
   }
+  assert(largeProfiles['reef-shark'].scale>=1.8);assert(largeProfiles.catfish.scale>=1.4);assert(largeProfiles.pike.scale>=1.4)
   const point=(x,y=0,z=0)=>({x,y,z}), shark={...point(0),radius:2.8}
   assert(!marineMovementSafe(point(-10,5),point(10,5),[shark]));assert(marineMovementSafe(point(-10,7),point(10,7),[shark]));assert(marineMovementSafe(point(5),point(5.1),[shark]));assert(!marineMovementSafe(point(5),point(4.9),[shark]));assert(!marinePickupSafe(point(7),point(3),[shark]));assert(marinePickupSafe(point(8),point(7),[shark]));assert.equal(marineSnapshot(point(7),[shark],0,false).nearby,1)
   const source=n=>fs.readFileSync(path.join(root,'src',n),'utf8')
-  assert.match(source('marine.ts'),/createLargeMarine\(species\)/);assert.match(source('marine.ts'),/radius:profile.radius/);assert.match(source('marine.ts'),/marineMovementSafe\(p,proposed,\[robot\],buffer\)/)
+  assert.match(source('marine.ts'),/createLargeMarine\(species\)/);assert.match(source('marine.ts'),/radius:profile.radius/);assert.match(source('marine.ts'),/advanceMarineSwimmer\(fish.steering,p,dt,fish.speed,fish.radius,rocks,robot,random,pickup\)/);assert.match(source('marineSteering.ts'),/marineMovementSafe\(a,b,\[robot\],MARINE_RADIUS\+radius\)/)
   for(const n of ['marine.ts','largeMarineModel.ts'])assert.equal(ts.transpileModule(source(n),{fileName:n,reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0)
   console.log(`PASS ${count} large-animal spawn placements across 300 environment layouts; size-aware motion and pickup safety; model source integration and syntax`)
 }finally{fs.rmSync(out,{recursive:true,force:true})}
