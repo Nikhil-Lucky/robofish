@@ -523,12 +523,13 @@ function App() {
                 <p className="hint" role="status">{telemetry.marine?.waiting ? 'Waiting for marine life to clear' : 'Marine life protection enabled - simulated proximity sensing.'}</p>
               </div>
             </section>
-            <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} camera={feed} cameraLive={cameraReady && cameraEnabled} />
           </div>
         </div>
         <div className="dashboard-safety-grid" aria-label="Marine safety">
           <ThreatPanel data={telemetry.threat} />
         </div>
+
+        <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} camera={feed} cameraLive={cameraReady && cameraEnabled} />
 
         <MissionStatisticsPanel samples={telemetry.missionLog?.samples} pickups={telemetry.missionLog?.pickups} total={sceneCounts.waste} running={reportData.running} />
 

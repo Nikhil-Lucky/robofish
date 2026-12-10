@@ -3,7 +3,7 @@
 Run from the repository root (Python 3.11 or 3.12 recommended):
 
 ```powershell
-py -3 -m venv backend/.venv
+py -3.12 -m venv backend/.venv
 & backend/.venv/Scripts/python.exe -m pip install -r backend/requirements.txt
 & backend/.venv/Scripts/python.exe -m unittest backend.test_backend -v
 & backend/.venv/Scripts/python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
@@ -17,4 +17,8 @@ The API receives virtual sensor telemetry and (when available) a JPEG of the vir
 
 Python is optional and local by default. The production Vercel frontend continues working without it. For a future deployment, run the backend on an HTTPS Python host, set `ROBOFISH_ORIGINS` to the exact allowed frontend origin, and set `VITE_ROBOFISH_API_URL` to the HTTPS API base URL before rebuilding the frontend. CORS is not authentication; configure authentication/rate limits and request size limits at the public host before exposing it. Do not expose the local development server directly to the internet. No new paid hosting or API keys are needed for local use. Remote deployment is not included in Update 33.
 
-Update 34 will add a detailed live processing monitor using returned stage timings and detection results.
+## Update 34 - Live system monitor
+
+Restart Uvicorn after applying the patch, then start the frontend and click **Start Python processing** in the full-width monitor above Mission statistics. It shows the actual OpenCV output JPEG and COCO bounding boxes returned by Python, latest confidence scores, measured stage durations, advisory decision, virtual sensor payload summary, and actual API request/response byte counts and client round-trip time (including local serialization/parsing). Python stage durations include preprocessing and decoding where indicated, not exclusively neural-network compute. A cold model load is included in the inference pipeline duration. An unavailable model or missing camera frame is labeled explicitly. No fabricated detections or logs are generated.
+
+The browser retains only the last successful result and 24 request outcome messages in memory; clear activity or reset the mission to clear the corresponding session display. Stopping processing retains the last successful result as a labeled snapshot. No frame or payload history is stored. The monitor samples about every four seconds after each response, rather than streaming every rendered frame. Python still does not command the simulated robot. The actual hardware safety/efficacy and underwater detection accuracy are not established. Local setup only; remote deployment is a separate step.

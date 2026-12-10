@@ -22,3 +22,41 @@
 .statistics-categories .statistics-empty{min-height:0;height:100%;flex:1}
 @media(max-width:1100px){.dashboard-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.dashboard-detail-grid,.dashboard-safety-grid{grid-template-columns:minmax(0,1fr);gap:12px;margin-top:12px}.dashboard-detail-grid>.panel{height:auto}.dashboard-safety-grid .threat-panel .control-body{grid-template-columns:minmax(0,1fr)}.dashboard-safety-grid .threat-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Update 34: full-width live system monitor with balanced, responsive cards. */
+.python-monitor{margin-top:14px;min-width:0}
+.python-monitor-heading{align-items:flex-start;flex-wrap:wrap}
+.python-monitor-heading .hint{margin:4px 0 0}
+.python-monitor-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.python-monitor-actions .vision-reset{width:auto;min-width:160px;margin:0}
+.python-monitor-actions .hint{margin:0 0 0 auto}
+.python-monitor-metrics{grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:14px}
+.python-monitor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+.python-monitor-card{min-width:0;border:1px solid #29404a;border-radius:10px;background:#0b1d26;padding:13px;display:flex;flex-direction:column;gap:9px}
+.python-monitor-card h3{font-size:14px;margin:0;color:#e1f0f1;font-weight:650}
+.python-monitor-card .hint{margin:0}
+.python-preview{position:relative;display:grid;place-items:center;min-width:0;overflow:hidden;border:1px solid #29404a;border-radius:8px;background:#09232c;max-height:320px;width:100%;align-self:center}
+.python-preview>span{padding:12px;text-align:center;color:#a5bbc2;font-size:12px}
+.python-preview>img,.python-preview>svg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.python-preview svg text{font-size:13px;font-weight:650;fill:white;paint-order:stroke;stroke:#09232c;stroke-width:3px;stroke-linejoin:round}
+.python-image-metrics{margin:0}
+.python-detection-list{max-height:154px;overflow:auto;min-height:32px}
+.python-data-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-bottom:1px solid #29404a;padding:6px 0;font-size:12px;color:#a5bbc2}
+.python-data-row strong{text-align:right;color:#e1f0f1;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.python-stage-list{display:grid;gap:6px}
+.python-stage{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:start;padding:8px;background:#132d37;border-radius:7px}
+.python-stage-index{display:grid;place-items:center;width:23px;height:23px;border-radius:6px;background:#1a4147;color:#a1f4e6;font-size:11px}
+.python-stage strong{font-size:12px;color:#e1f0f1}
+.python-stage p{font-size:11px;color:#a5bbc2;margin:3px 0 0;overflow-wrap:anywhere}
+.python-stage-time{font-size:11px;color:#a1f4e6;text-align:right;white-space:normal;font-variant-numeric:tabular-nums}
+.python-stage-time small{display:block;color:#a5bbc2;margin-top:3px}
+.python-decision{margin-top:auto;padding:10px;background:#132d37;border-radius:8px;display:grid;gap:4px}
+.python-decision>span{font-size:11px;color:#a5bbc2}
+.python-decision>strong{font-size:14px;color:#a1f4e6}
+.python-request-id{overflow-wrap:anywhere}
+.python-event-log{max-height:330px;min-height:100px;overflow:auto;border:1px solid #29404a;border-radius:7px;background:#08171e;padding:9px;font-family:ui-monospace,Consolas,monospace;font-size:11px}
+.python-event-log>div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;border-bottom:1px solid #29404a;padding:7px 0;color:#c5d7db;overflow-wrap:anywhere}
+.python-event-log>div.backend-error{color:#ffb2a8}
+.python-event-log time{color:#a5bbc2;white-space:nowrap}
+@media(max-width:1100px){.python-monitor-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.python-monitor-grid{grid-template-columns:minmax(0,1fr);gap:12px}.python-monitor-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.python-monitor-actions .hint{width:100%;margin:0}.python-monitor-actions .vision-reset{flex:1;min-width:0}.python-monitor{margin-top:12px}.python-stage{grid-template-columns:24px minmax(0,1fr)}.python-stage-time{grid-column:2;text-align:left}.python-event-log>div{grid-template-columns:1fr;gap:3px}}

@@ -24,6 +24,30 @@ class BackendTests(unittest.TestCase):
         self.data['frame']=base64.b64encode(jpg).decode()
         with patch('backend.processor.infer',return_value=('missing',[],0)):
             r=self.client.post('/analyze',json=self.data); self.assertEqual(r.status_code,200); a=r.json()['image']; self.assertEqual(a['width'],100); self.assertGreater(a['raw_edge_energy'],0); self.assertEqual(a['model_status'],'missing')
+    def test_monitor_preview_and_stages(self):
+        img=np.zeros((80,100,3),np.uint8); img[:,50:]=180
+        ok,jpg=cv2.imencode('.jpg',img); self.assertTrue(ok)
+        self.data['frame']=base64.b64encode(jpg).decode()
+        box=dict(x=5.,y=6.,w=20.,h=30.,label='bottle',score=.8,candidate=True)
+        with patch('backend.processor.infer',return_value=('ready',[box],4.2)):
+            r=self.client.post('/analyze',json=self.data); self.assertEqual(r.status_code,200); a=r.json()
+        out=a['image']; preview=cv2.imdecode(np.frombuffer(base64.b64decode(out['preview_jpeg']),np.uint8),cv2.IMREAD_COLOR)
+        self.assertEqual(preview.shape,img.shape); self.assertEqual(out['detections'],[box]); self.assertEqual(out['inference_ms'],4.2)
+        stages={x['name']:x for x in a['stages']}
+        self.assertEqual(stages['OpenCV processing']['duration_ms'],out['image_ms'])
+        self.assertEqual(stages['YOLOX inference']['outcome'],'complete'); self.assertEqual(stages['Preview encoding']['outcome'],'complete')
+        self.assertTrue(all(x['duration_ms']>=0 for x in a['stages']))
+        self.assertEqual(a['runtime']['device'],'CPU'); self.assertIn('python',a['runtime'])
+        self.assertEqual(sorted(x['elapsed_ms'] for x in a['stages']),[x['elapsed_ms'] for x in a['stages']])
+    def test_monitor_skipped_camera(self):
+        a=self.client.post('/analyze',json=self.data).json()
+        self.assertIsNone(a['image']); self.assertEqual(a['stages'][-1]['outcome'],'skipped')
+    def test_monitor_unavailable_model(self):
+        ok,jpg=cv2.imencode('.jpg',np.zeros((20,20,3),np.uint8)); self.assertTrue(ok)
+        self.data['frame']=base64.b64encode(jpg).decode()
+        with patch('backend.processor.infer',return_value=('missing',[],0)):
+            a=self.client.post('/analyze',json=self.data).json()
+        self.assertEqual(a['image']['detections'],[]); self.assertEqual(next(x for x in a['stages'] if x['name']=='YOLOX inference')['outcome'],'unavailable')
     def test_bad_frame(self):
         self.data['frame']='not-a-jpeg'; self.assertEqual(self.client.post('/analyze',json=self.data).status_code,422)
     def test_decoder(self):

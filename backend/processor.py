@@ -124,5 +124,11 @@ def process_image(encoded):
     start=perf_counter(); raw=decode_frame(encoded); enhanced=enhance(raw)
     before=edge_energy(raw); after=edge_energy(enhanced)
     image_ms=round((perf_counter()-start)*1000,2)
+    infer_start=perf_counter()
     state,detections,inference_ms=infer(enhanced)
-    return dict(width=int(raw.shape[1]),height=int(raw.shape[0]),raw_edge_energy=round(before,2),enhanced_edge_energy=round(after,2),image_ms=image_ms,model_status=state,inference_ms=inference_ms,detections=detections)
+    inference_pipeline_ms=round((perf_counter()-infer_start)*1000,2)
+    preview_start=perf_counter()
+    ok, preview=cv2.imencode('.jpg',enhanced,[cv2.IMWRITE_JPEG_QUALITY,72])
+    preview_jpeg=base64.b64encode(preview).decode('ascii') if ok and preview.nbytes<=350_000 else None
+    preview_ms=round((perf_counter()-preview_start)*1000,2)
+    return dict(preview_jpeg=preview_jpeg,preview_ms=preview_ms,inference_pipeline_ms=inference_pipeline_ms,width=int(raw.shape[1]),height=int(raw.shape[0]),raw_edge_energy=round(before,2),enhanced_edge_energy=round(after,2),image_ms=image_ms,model_status=state,inference_ms=inference_ms,detections=detections)
