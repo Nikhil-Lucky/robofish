@@ -520,11 +520,11 @@ function App() {
           </div>
           <section className="mission-vision-section" aria-label="Vision and Python processing">
             <div className="mission-vision-heading"><h2>Vision &amp; Python</h2><span className="status"><i/>Auto-start enabled</span></div>
-            <div className="dashboard-pair-grid vision-detail-grid">
+            <div className="vision-detail-grid vision-compact-stack">
           <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} onCameraDemand={onDetectorDemand} key={reset} />
           <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
-              <div className="control-body"><details className="vision-settings-details"><summary>Image enhancement settings</summary>
+              <div className="control-body"><div className="vision-summary"><span>{[vision.correction, vision.denoise, vision.contrast, vision.sharpen].filter(Boolean).length} / 4 enhancements enabled</span><span>Strength <strong>{vision.strength}%</strong></span><span>Edge clarity <strong>{visionStats?visionStats.clarityAfter.toFixed(1):'-'}</strong></span></div><details className="vision-settings-details"><summary>Image enhancement settings</summary><div className="vision-settings-grid">
                 <div className="vision-options">
                   {([
                     { id: 'correction', label: 'Colour correction' },
@@ -538,7 +538,7 @@ function App() {
                     </label>
                   ))}
                 </div>
-                <label htmlFor="vision-strength">Enhancement strength <strong>{vision.strength}%</strong></label>
+                <div className="vision-sliders"><label htmlFor="vision-strength">Enhancement strength <strong>{vision.strength}%</strong></label>
                 <input id="vision-strength" type="range" min="0" max="100" value={vision.strength} onChange={(e) => changeVision({ ...vision, strength: Number(e.target.value) })} />
                 <div className="blur-settings">
                   <label htmlFor="camera-blur">Simulated camera blur <strong>{vision.blur} px</strong></label>
@@ -548,7 +548,7 @@ function App() {
                   {visionStats && <p className="hint" role="status">{visionStats.clarityBefore<12?'Low edge detail - possible blur or low-texture scene':'Edge detail present'}</p>}
                   <p className="hint">Relative edge scores (0-100), not detection accuracy. Sharpening cannot recover lost detail. YOLO uses the enhanced feed; sensor-guided collection remains available.</p>
                 </div>
-                <button className="vision-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
+                </div></div><button className="vision-reset enhancement-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
                 </details>
               </div>
             </section>

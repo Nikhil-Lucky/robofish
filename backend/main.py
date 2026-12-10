@@ -15,7 +15,8 @@ from .public_guard import PublicGuard
 from cv2 import __version__ as _opencv_version
 
 
-app=FastAPI(title='RoboFish Python Service',version='1.3')
+API_VERSION='1.4'
+app=FastAPI(title='RoboFish Python Service',version=API_VERSION)
 origins=[x.strip() for x in os.getenv('ROBOFISH_ORIGINS','').split(',') if x.strip()]
 public=os.getenv('ROBOFISH_PUBLIC','0')=='1'
 app.add_middleware(PublicGuard,origins=origins,public=public)
@@ -45,7 +46,7 @@ class Reading(BaseModel):
 
 @app.get('/health')
 def health():
-    return {'status':'online','service':'RoboFish Python','python':platform.python_version(),'model_status':model_status()}
+    return {'status':'online','api_version':API_VERSION,'capabilities':['camera_preview','stage_durations'],'service':'RoboFish Python','python':platform.python_version(),'model_status':model_status()}
 
 @app.post('/analyze')
 def analyze(data:Reading):
@@ -79,6 +80,6 @@ def analyze(data:Reading):
             stage('Preview encoding','Processed JPEG' if image['preview_jpeg'] else 'Preview unavailable',image['preview_ms'],'complete' if image['preview_jpeg'] else 'unavailable')
         else:
             stage('Camera processing','No frame supplied',0,'skipped')
-        return {'request_id':str(uuid4()),'timestamp':datetime.now(timezone.utc).isoformat(),'elapsed_ms':round((perf_counter()-start)*1000,2),'runtime':{'python':platform.python_version(),'opencv':_opencv_version,'device':'CPU'},'risk':risk,'advisory':advisory,'completion':completion,'items_per_minute':per_minute,'water':water,'image':image,'stages':stages,'model_status':model_status(),'source':'Python FastAPI / simulation inputs; advisory only'}
+        return {'api_version':API_VERSION,'request_id':str(uuid4()),'timestamp':datetime.now(timezone.utc).isoformat(),'elapsed_ms':round((perf_counter()-start)*1000,2),'runtime':{'python':platform.python_version(),'opencv':_opencv_version,'device':'CPU'},'risk':risk,'advisory':advisory,'completion':completion,'items_per_minute':per_minute,'water':water,'image':image,'stages':stages,'model_status':model_status(),'source':'Python FastAPI / simulation inputs; advisory only'}
     finally:
         slots.release()

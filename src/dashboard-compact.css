@@ -84,3 +84,54 @@
 @media(max-width:760px){ .dashboard-tab-list button:last-child { grid-column:auto; } .mission-vision-heading h2 {font-size:16px;} }
 
 .camera-screen .camera-label { z-index:1; }
+
+/* Update 38: natural-height cards; full-width disclosures never create empty columns. */
+.mission-vision-section .vision-compact-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.vision-compact-stack .detection-summary,.vision-summary { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:center; }
+.vision-compact-stack .detection-summary .detection-model { margin:0; }
+.vision-compact-stack .detection-summary .nav-target { border:0; padding:7px 10px; background:#132d37; border-radius:8px; }
+.vision-summary { font-size:12px; color:#b6cbd1; }
+.vision-summary > span { background:#132d37;border-radius:8px;padding:9px 12px; }
+.vision-summary strong { color:#a1f4e6; }
+.vision-settings-grid { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;align-items:start; }
+.vision-settings-grid .vision-options { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0; }
+.vision-settings-grid .vision-toggle { background:#132d37;border:1px solid #29404a;border-radius:8px;padding:8px 10px;min-height:44px; }
+.vision-settings-grid .vision-sliders .blur-settings { margin-top:8px;padding-top:8px; }
+.vision-settings-grid .clarity-metrics { margin-top:7px; }
+.vision-settings-grid .hint { margin-top:5px; }
+.vision-compact-stack .enhancement-reset { width:auto;min-width:160px; }
+.dashboard-page .vision-settings-details,.dashboard-page .python-advanced { padding:0; margin-top:10px; }
+.dashboard-page .vision-settings-details > summary,.dashboard-page .python-advanced > summary { padding:10px 12px; border-radius:8px; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.dashboard-page .vision-settings-details > summary::-webkit-details-marker,.dashboard-page .python-advanced > summary::-webkit-details-marker { display:none; }
+.dashboard-page .vision-settings-details > summary::after,.dashboard-page .python-advanced > summary::after { content:''; width:8px;height:8px; border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);flex:none;margin-right:3px; }
+.dashboard-page details[open] > summary::after { transform:rotate(225deg); }
+.dashboard-page .vision-settings-details > summary:focus-visible,.dashboard-page .python-advanced > summary:focus-visible { outline:2px solid #76ddcd;outline-offset:-3px; }
+.dashboard-page .vision-settings-details[open] > summary { margin-bottom:0;border-bottom:1px solid #29404a; }
+.dashboard-page .vision-settings-details > :not(summary) { margin:10px 12px; }
+.dashboard-page .vision-settings-details > input[type=range] { width:calc(100% - 24px); }
+.mission-controls-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.mission-controls-grid > .movement-panel { grid-column:1/-1; }
+.mission-controls-grid .movement-panel .control-body { display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,2fr);gap:8px 16px;align-items:start; }
+.mission-controls-grid .movement-panel .mode-switch { margin:0; }
+.mission-controls-grid .movement-panel .drive-grid { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.mission-controls-grid .movement-panel .hint { margin:0; }
+.mission-controls-grid .movement-panel .drive-grid + .hint { grid-column:2; }
+.mission-controls-grid .movement-panel .cruise-hint { align-self:center; }
+.dashboard-page .python-monitor-grid { align-items:start; }
+.dashboard-page .python-preview { max-height:none; }
+.dashboard-page .python-preview.is-empty { aspect-ratio:auto !important;min-height:76px; }
+.dashboard-page .python-stage { padding:6px 8px; }
+.dashboard-page .python-stage p { margin-top:2px; }
+.dashboard-page .python-monitor-card { gap:8px; }
+@media(max-width:960px) {
+  .vision-compact-stack .detection-summary,.vision-summary { grid-template-columns:minmax(0,1fr);gap:6px; }
+  .vision-settings-grid { grid-template-columns:minmax(0,1fr); }
+  .mission-controls-grid .movement-panel .control-body { grid-template-columns:minmax(0,1fr); }
+  .mission-controls-grid .movement-panel .drive-grid + .hint { grid-column:auto; }
+}
+@media(max-width:760px) {
+  .mission-controls-grid { grid-template-columns:minmax(0,1fr); }
+  .mission-controls-grid .movement-panel .drive-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .vision-settings-grid .vision-options { grid-template-columns:minmax(0,1fr); }
+  .vision-compact-stack .enhancement-reset { width:calc(100% - 24px); }
+}

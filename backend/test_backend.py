@@ -11,7 +11,9 @@ class BackendTests(unittest.TestCase):
     def setUp(self):
         self.client=TestClient(app)
         self.data=dict(environment='ocean',seconds=60,depth=9.2,speed=0,collected=12,total=48,battery=90,hull=100,nearest=10,closing_speed=0,nearby=0,ph=8.1,turbidity=10,temperature=24,oxygen=7)
-    def test_health(self): self.assertEqual(self.client.get('/health').json()['status'],'online')
+    def test_health(self):
+        health=self.client.get('/health').json()
+        self.assertEqual(health['status'],'online'); self.assertEqual(health['api_version'],'1.4'); self.assertIn('camera_preview',health['capabilities'])
     def test_telemetry(self):
         r=self.client.post('/analyze',json=self.data); self.assertEqual(r.status_code,200); a=r.json(); self.assertEqual(a['completion'],25); self.assertEqual(a['items_per_minute'],12); self.assertEqual(a['risk'],'Low'); self.assertIsNone(a['image'])
     def test_threat(self):
@@ -31,6 +33,7 @@ class BackendTests(unittest.TestCase):
         box=dict(x=5.,y=6.,w=20.,h=30.,label='bottle',score=.8,candidate=True)
         with patch('backend.processor.infer',return_value=('ready',[box],4.2)):
             r=self.client.post('/analyze',json=self.data); self.assertEqual(r.status_code,200); a=r.json()
+        self.assertEqual(a['api_version'],'1.4')
         out=a['image']; preview=cv2.imdecode(np.frombuffer(base64.b64decode(out['preview_jpeg']),np.uint8),cv2.IMREAD_COLOR)
         self.assertEqual(preview.shape,img.shape); self.assertEqual(out['detections'],[box]); self.assertEqual(out['inference_ms'],4.2)
         stages={x['name']:x for x in a['stages']}
@@ -39,6 +42,17 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(all(x['duration_ms']>=0 for x in a['stages']))
         self.assertEqual(a['runtime']['device'],'CPU'); self.assertIn('python',a['runtime'])
         self.assertEqual(sorted(x['elapsed_ms'] for x in a['stages']),[x['elapsed_ms'] for x in a['stages']])
+    def test_detailed_frame_preview(self):
+        img=np.random.default_rng(38).integers(0,256,(720,1280,3),dtype=np.uint8)
+        ok,jpg=cv2.imencode('.jpg',img,[cv2.IMWRITE_JPEG_QUALITY,35]); self.assertTrue(ok)
+        self.data['frame']=base64.b64encode(jpg).decode()
+        with patch('backend.processor.infer',return_value=('ready',[],4.2)):
+            r=self.client.post('/analyze',json=self.data)
+        self.assertEqual(r.status_code,200)
+        out=r.json()['image']; encoded=base64.b64decode(out['preview_jpeg'])
+        self.assertLessEqual(len(encoded),350000)
+        preview=cv2.imdecode(np.frombuffer(encoded,np.uint8),cv2.IMREAD_COLOR)
+        self.assertEqual(preview.shape,img.shape)
     def test_monitor_skipped_camera(self):
         a=self.client.post('/analyze',json=self.data).json()
         self.assertIsNone(a['image']); self.assertEqual(a['stages'][-1]['outcome'],'skipped')

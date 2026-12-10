@@ -53,3 +53,11 @@ const objects=Array.from({length:15},(_,i)=>({distance:i+1,kind:i===14?'waste':'
 assert.equal(selectAnnotations(objects).length,9)
 assert.equal(selectAnnotations(objects)[0].kind,'waste')
 console.log('PASS four dashboard views, automatic pipelines, camera consumers, capture cadence, annotation clipping, priority and limits, Python frame annotation association (source and unit checks)')
+
+assert(app.includes('vision-detail-grid vision-compact-stack') && app.includes('vision-settings-grid'))
+assert(detector.includes('detection-summary'))
+assert(css.includes('.mission-vision-section .vision-compact-stack { display:grid; grid-template-columns:minmax(0,1fr)'))
+assert(css.includes('.mission-controls-grid > .movement-panel { grid-column:1/-1; }'))
+assert(python.includes('Older Python API response detected') && python.includes('milliseconds(stage.elapsed_ms)'))
+assert(python.includes('Actual OpenCV processed virtual camera frame'))
+console.log('PASS compact full-width disclosures and legacy backend response handling (source checks)')

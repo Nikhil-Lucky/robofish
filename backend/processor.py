@@ -128,7 +128,13 @@ def process_image(encoded):
     state,detections,inference_ms=infer(enhanced)
     inference_pipeline_ms=round((perf_counter()-infer_start)*1000,2)
     preview_start=perf_counter()
-    ok, preview=cv2.imencode('.jpg',enhanced,[cv2.IMWRITE_JPEG_QUALITY,72])
-    preview_jpeg=base64.b64encode(preview).decode('ascii') if ok and preview.nbytes<=350_000 else None
+    preview_jpeg=None
+    # Retain original dimensions for matching scene annotations. Reduce JPEG
+    # quality only when a high-detail image exceeds the response budget.
+    for quality in (72,55,40,25):
+        ok, preview=cv2.imencode('.jpg',enhanced,[cv2.IMWRITE_JPEG_QUALITY,quality])
+        if ok and preview.nbytes<=350_000:
+            preview_jpeg=base64.b64encode(preview).decode('ascii')
+            break
     preview_ms=round((perf_counter()-preview_start)*1000,2)
     return dict(preview_jpeg=preview_jpeg,preview_ms=preview_ms,inference_pipeline_ms=inference_pipeline_ms,width=int(raw.shape[1]),height=int(raw.shape[0]),raw_edge_energy=round(before,2),enhanced_edge_energy=round(after,2),image_ms=image_ms,model_status=state,inference_ms=inference_ms,detections=detections)

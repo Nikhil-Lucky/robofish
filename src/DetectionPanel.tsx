@@ -76,9 +76,9 @@ export default function DetectionPanel({source,live,frame,onEvidence,onCameraDem
   return <section className="panel detection-panel">
     <div className="panel-head"><h2>AI object detection</h2><span className={`status ${status==='Ready'||status==='Scanning'?'active':status==='Error'?'warning':''}`}><i/>{status}</span></div>
     <div className="control-body detection-body">
-      <div className="detection-model"><strong>YOLOX Nano</strong><span>Automatic COCO inference · matched bottles assist navigation</span></div>
+      <div className="detection-summary"><div className="detection-model"><strong>YOLOX Nano</strong><span>Automatic COCO inference · matched bottles assist navigation</span></div>
       <div className="nav-target"><span>Latest frame · navigation matches</span><strong>{matched}</strong></div>
-      <div className="nav-target"><span>Raw predictions · inference time</span><strong>{scan?`${scan.detections.length} · ${Math.round(scan.ms)} ms`:'-'}</strong></div>
+      <div className="nav-target"><span>Raw predictions · inference time</span><strong>{scan?`${scan.detections.length} · ${Math.round(scan.ms)} ms`:'-'}</strong></div></div>
       <details className="vision-settings-details"><summary>Raw AI predictions &amp; image test</summary>
       <p className="hint">Unverified COCO predictions may contain incorrect land-object classes. Camera SIM labels are separate approximate scene annotations, not trained underwater AI.</p>
       <div className="detection-preview" hidden={!scan}><canvas ref={output} aria-label="Latest AI-annotated frame"/></div>
