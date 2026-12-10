@@ -176,3 +176,33 @@
 .python-pipeline-details dt { color:#e1f0f1; font-weight:500; }
 .python-pipeline-details dd { margin:3px 0 0; color:#a5bbc2; overflow-wrap:anywhere; }
 @media(max-width:760px) { .python-pipeline-table th:first-child { width:67%; } }
+
+
+/* Update 42: only the Environment / Waste collection row stretches.
+   Keep the pickup area mounted in every state so progress cannot add a row. */
+@media (min-width:761px) {
+  .mission-controls-grid > .panel:not(.movement-panel) { align-self:stretch; }
+}
+.mission-controls-grid > .collection-panel { display:flex; flex-direction:column; }
+.mission-controls-grid .collection-layout { display:flex; flex-direction:column; flex:1; min-width:0; }
+.collection-layout .nav-metrics { margin-top:0; }
+.collection-layout > .collection-progress { margin:8px 0 10px; }
+.collection-service-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border-block:1px solid #29404a; padding:9px 0; }
+.collection-service-item { display:flex; flex-direction:column; justify-content:center; gap:4px; min-width:0; font-size:11px; color:#a5bbc2; }
+.collection-service-item strong { color:#dcefee; font-size:12px; font-variant-numeric:tabular-nums; }
+.collection-pickup-slot { border-left:1px solid #29404a; padding-left:12px; }
+.collection-pickup-slot > span { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:2px 6px; }
+.collection-pickup-slot > span > strong { overflow-wrap:anywhere; }
+.collection-pickup-slot .collection-progress { margin:2px 0 0; height:6px; flex:none; }
+.collection-layout > .vision-reset { margin-top:12px; }
+.collection-layout .collection-hint { margin-top:auto; padding-top:8px; }
+.collection-hint > span { display:block; }
+.collection-status-line { min-height:1.5em; }
+@media (min-width:761px) and (max-width:960px) {
+  .collection-status-line { min-height:3em; }
+}
+@media (max-width:400px) {
+  .collection-status-line { min-height:3em; }
+  .collection-service-row { gap:8px; }
+  .collection-pickup-slot { padding-left:8px; }
+}
