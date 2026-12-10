@@ -30,7 +30,7 @@ try {
     assert.equal(result.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0,name)
   }
   const app=fs.readFileSync(path.join(source,'App.tsx'),'utf8'),panel=fs.readFileSync(path.join(source,'MissionStatisticsPanel.tsx'),'utf8'),css=fs.readFileSync(path.join(source,'mission-statistics.css'),'utf8')
-  assert(app.indexOf('<MissionStatisticsPanel samples=')>app.indexOf('dashboard-side-details'));assert(app.indexOf('<MissionStatisticsPanel samples=')<app.indexOf('<footer className="project-footer">'))
+  assert(app.indexOf('<MissionStatisticsPanel samples=')>app.indexOf('dashboard-safety-grid'));assert(app.indexOf('<MissionStatisticsPanel samples=')<app.indexOf('<footer className="project-footer">'))
   assert(panel.includes('IntersectionObserver')&&panel.includes('samples={near?samples:EMPTY_SAMPLES}'))
   assert(css.includes('repeat(4,minmax(0,1fr))')&&css.includes('repeat(2,minmax(0,1fr))')&&css.includes('grid-template-columns:minmax(0,1fr)'))
   console.log('PASS 10 recorded series; peak preservation, gaps, bounded points, efficiency, unique pickups, no-data, immutable history, responsive source integration, TS syntax')

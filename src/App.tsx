@@ -23,6 +23,7 @@ import type { MissionReportInput } from './missionReport'
 import './final-layout.css'
 import ThreatPanel from './ThreatPanel'
 import MissionStatisticsPanel from './MissionStatisticsPanel'
+import PythonBackendPanel from './PythonBackendPanel'
 
 const StableWaterQualityPanel = memo(WaterQualityPanel)
 const StableDetectionPanel = memo(DetectionPanel)
@@ -439,27 +440,6 @@ function App() {
 
             </div>
             </div>
-            <div className="dashboard-main-details">
-              <div className="dashboard-card-stack">
-                <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
-                <section className="panel control collision-panel">
-              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
-              <div className="control-body safety">
-                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
-                <span>Safety stops <strong>{telemetry.stops}</strong></span>
-                <span>Marine life nearby <strong>{telemetry.marine?.nearby ?? 0}</strong></span>
-                <span>Nearest marine life <strong>{telemetry.marine?.nearest == null ? '-' : `${telemetry.marine.nearest.toFixed(1)} m`}</strong></span>
-                <span>Marine safety holds <strong>{telemetry.marine?.holds ?? 0}</strong></span>
-                <p className="hint" role="status">{telemetry.marine?.waiting ? 'Waiting for marine life to clear' : 'Marine life protection enabled - simulated proximity sensing.'}</p>
-              </div>
-            </section>
-                <ThreatPanel data={telemetry.threat} />
-              </div>
-              <div className="dashboard-card-stack">
-                <StableWaterQualityPanel samples={telemetry.waterSamples} />
-                <MissionReportPanel key={`${environment}:${reset}`} data={reportData} />
-              </div>
-            </div>
           </div>
           <div className="dashboard-side-stack">
             <div className="hero-side">
@@ -495,9 +475,14 @@ function App() {
             </section>
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
             </div>
-            <div className="dashboard-side-details">
-              <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
-              <section className="panel vision-panel">
+          </div>
+        </div>
+        <div className="dashboard-detail-grid" aria-label="Mission controls and analysis">
+          <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
+          <StableWaterQualityPanel samples={telemetry.waterSamples} />
+          <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
+          <MissionReportPanel key={`${environment}:${reset}`} data={reportData} />
+          <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
               <div className="control-body">
                 <div className="vision-options">
@@ -526,8 +511,23 @@ function App() {
                 <button className="vision-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
               </div>
             </section>
-            </div>
+          <div className="dashboard-detail-column">
+            <section className="panel control collision-panel">
+              <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
+              <div className="control-body safety">
+                <span>Obstacles <strong>{sceneCounts.obstacles}</strong></span>
+                <span>Safety stops <strong>{telemetry.stops}</strong></span>
+                <span>Marine life nearby <strong>{telemetry.marine?.nearby ?? 0}</strong></span>
+                <span>Nearest marine life <strong>{telemetry.marine?.nearest == null ? '-' : `${telemetry.marine.nearest.toFixed(1)} m`}</strong></span>
+                <span>Marine safety holds <strong>{telemetry.marine?.holds ?? 0}</strong></span>
+                <p className="hint" role="status">{telemetry.marine?.waiting ? 'Waiting for marine life to clear' : 'Marine life protection enabled - simulated proximity sensing.'}</p>
+              </div>
+            </section>
+            <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} camera={feed} cameraLive={cameraReady && cameraEnabled} />
           </div>
+        </div>
+        <div className="dashboard-safety-grid" aria-label="Marine safety">
+          <ThreatPanel data={telemetry.threat} />
         </div>
 
         <MissionStatisticsPanel samples={telemetry.missionLog?.samples} pickups={telemetry.missionLog?.pickups} total={sceneCounts.waste} running={reportData.running} />
