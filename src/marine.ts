@@ -111,5 +111,5 @@ export function createMarineLife(scene: THREE.Scene, rocks: Rock[], random: () =
   }
   // Reuse point records; the existing robot safety checks now include body radius.
   const positions: MarinePoint[]=swimmers.map(f=>({x:0,y:0,z:0,radius:f.radius}))
-  return { update: updateMarine, largeAnimals: () => swimmers.flatMap((f,i)=>f.species?[{id:i,species:f.species,position:{x:f.group.position.x,y:f.group.position.y,z:f.group.position.z,radius:f.radius}}]:[]), positions: () => { swimmers.forEach((f,i)=>{const p=f.group.position;positions[i].x=p.x;positions[i].y=p.y;positions[i].z=p.z});return positions } }
+  return { update: updateMarine, annotationSubjects: swimmers.map(f=>({object:f.group,label:f.species?largeProfiles[f.species].label:'Fish'})), largeAnimals: () => swimmers.flatMap((f,i)=>f.species?[{id:i,species:f.species,position:{x:f.group.position.x,y:f.group.position.y,z:f.group.position.z,radius:f.radius}}]:[]), positions: () => { swimmers.forEach((f,i)=>{const p=f.group.position;positions[i].x=p.x;positions[i].y=p.y;positions[i].z=p.z});return positions } }
 }

@@ -32,6 +32,8 @@ import type { WaterSample } from './waterQuality'
 import { MissionLog } from './missionLog'
 import type { MissionLogSnapshot, PickupEvent } from './missionLog'
 import { isFresh } from './visionNavigation'
+import { annotationRect, selectAnnotations } from './sceneAnnotations'
+import type { SceneAnnotation, SceneAnnotationFrame } from './sceneAnnotations'
 import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNavigation'
 
 export type ViewMode = 'orbit' | 'follow' | 'top'
@@ -49,7 +51,7 @@ export function createOcean(
   report: (value: Telemetry) => void,
   feed: HTMLCanvasElement,
   onFirstFrame: () => void,
-  onFrame?: (view: OnboardView, frame: VisionFrame | null) => void,
+  onFrame?: (view: OnboardView, frame: VisionFrame | null, annotations: SceneAnnotationFrame) => void,
   readEvidence?: () => VisionEvidence | null,
   environment: EnvironmentId = 'ocean',
 ) {
@@ -236,6 +238,7 @@ export function createOcean(
   }
 
   const starfishMat = mat(0xd98562, .78)
+  const starfishSubjects: THREE.Mesh[] = []
   function addStarfish(x: number, z: number, scale = 1) {
     const shape=new THREE.Shape()
     for(let i=0;i<10;i++){
@@ -246,7 +249,7 @@ export function createOcean(
     shape.closePath()
     const star=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:.045*scale,bevelEnabled:true,bevelThickness:.045*scale,bevelSize:.045*scale,bevelSegments:2,steps:1}),starfishMat)
     star.rotation.x=-Math.PI/2;star.rotation.z=rand()*Math.PI*2
-    star.position.set(x,seabedHeight(x,z)+.035,z);scene.add(star)
+    star.position.set(x,seabedHeight(x,z)+.035,z);scene.add(star);starfishSubjects.push(star)
   }
   for(let i=0;i<(environment === 'ocean' ? 20 : 0);i++){const location=openGround(i<6?19:NAV_BOUND-7,.6);if(location)addStarfish(location[0],location[1],.6+rand()*.5)}
 
@@ -527,6 +530,59 @@ export function createOcean(
     }
     return {capturedAt:now,reset:s.reset,epoch:s.visionEpoch,objects}
   }
+  const annotationBox = new THREE.Box3()
+  const annotationCenter = new THREE.Vector3()
+  const annotationRay = new THREE.Vector3()
+  const annotationDelta = new THREE.Vector3()
+  const annotationPoint = new THREE.Vector3()
+  function projectAnnotations(now: number): SceneAnnotationFrame {
+    onboardCamera.updateMatrixWorld(true)
+    const objects: SceneAnnotation[]=[]
+    const eye=onboardCamera.position
+    const range=6+read().visibility*.13
+    function addBox(label:string,kind:SceneAnnotation['kind'],box:THREE.Box3) {
+      if(box.isEmpty())return
+      box.getCenter(annotationCenter)
+      const distance=eye.distanceTo(annotationCenter)
+      if(distance>range)return
+      // Coarse rock occlusion test; the boxes are approximate simulation metadata.
+      annotationRay.copy(annotationCenter).sub(eye)
+      const length=annotationRay.lengthSq()
+      if(length<.01)return
+      if(obstacles.some(o=>{
+        if(kind==='terrain' && box.containsPoint(o.center))return false
+        annotationDelta.copy(o.center).sub(eye)
+        const t=annotationDelta.dot(annotationRay)/length
+        if(t<=.02||t>=.97)return false
+        annotationPoint.copy(eye).addScaledVector(annotationRay,t)
+        return annotationPoint.distanceToSquared(o.center)<(o.radius*.82)**2
+      }))return
+      const points:{x:number;y:number;z:number}[]=[]
+      for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+        corner.set(x,y,z)
+        cameraSpace.copy(corner).applyMatrix4(onboardCamera.matrixWorldInverse)
+        if(cameraSpace.z>=-onboardCamera.near)return
+        corner.project(onboardCamera);points.push({x:corner.x,y:corner.y,z:corner.z})
+      }
+      const rect=annotationRect(points)
+      if(rect)objects.push({...rect,label,kind,distance})
+    }
+    function addObject(object:THREE.Object3D,label:string,kind:SceneAnnotation['kind']) {
+      if(!object.visible||eye.distanceTo(object.position)>range+5)return
+      addBox(label,kind,annotationBox.setFromObject(object))
+    }
+    for(let id=0;id<litterMeshes.length;id++)if(!collector.has(id))addObject(litterMeshes[id],debris[id].label,'waste')
+    for(const subject of marineLife.annotationSubjects)addObject(subject.object,subject.label,'animal')
+    for(const star of starfishSubjects)addObject(star,'Starfish','animal')
+    for(const patch of habitat){
+      if(Math.hypot(patch.x-eye.x,patch.z-eye.z)>range)continue
+      const y=seabedHeight(patch.x,patch.z), r=patch.radius
+      annotationBox.min.set(patch.x-r,y,patch.z-r);annotationBox.max.set(patch.x+r,y+patch.height,patch.z+r)
+      const label=patch.kind==='kelp'?'Kelp':patch.kind==='grass'?'Aquatic grass':patch.kind==='leaf'?'Aquatic plant':patch.kind==='sponge'?'Sponge':'Coral'
+      addBox(label,patch.kind==='kelp'||patch.kind==='grass'||patch.kind==='leaf'?'plant':'animal',annotationBox)
+    }
+    return {capturedAt:now,objects:selectAnnotations(objects)}
+  }
   const collectionAnchor = new THREE.Vector3()
   const localPickup = new THREE.Vector3()
   const viewport = new THREE.Vector4()
@@ -581,7 +637,7 @@ export function createOcean(
       renderer.render(scene, onboardCamera)
       feedContext!.drawImage(renderer.domElement, 0, bufferSize.y - pixelHeight, pixelWidth, pixelHeight, 0, 0, feed.width, feed.height)
       lastOnboardView = onboardView
-      onFrame?.(onboardView, onboardView==='forward' ? projectWaste(now) : null)
+      onFrame?.(onboardView, onboardView==='forward' ? projectWaste(now) : null, projectAnnotations(now))
       if (!hasFrame) { hasFrame = true; onFirstFrame() }
     } finally {
       defenceField.visible=fieldWasVisible

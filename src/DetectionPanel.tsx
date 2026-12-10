@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { SIZE } from './detection'
-import type { Scan, DetectorModel } from './detection'
+import type { Scan } from './detection'
 import { matchWaste, isFresh } from './visionNavigation'
 import type { VisionFrame, VisionEvidence } from './visionNavigation'
 
 type Props = { source: RefObject<HTMLCanvasElement | null>; live: boolean; frame: RefObject<VisionFrame | null>; onEvidence: (value: VisionEvidence | null)=>void; onCameraDemand: (enabled:boolean)=>void }
 type Status = 'Off'|'Loading'|'Ready'|'Scanning'|'Error'
 export default function DetectionPanel({source,live,frame,onEvidence,onCameraDemand}:Props) {
-  const [model,setModel]=useState<DetectorModel>('coco')
-  const [enabled,setEnabled]=useState(false)
-  const [status,setStatus]=useState<Status>('Off')
+  const model='coco' as const
+  const enabled=true
+  const [status,setStatus]=useState<Status>('Loading')
   const [error,setError]=useState('')
   const [threshold,setThreshold]=useState(25)
   const [matched,setMatched]=useState(0)
@@ -44,7 +44,7 @@ export default function DetectionPanel({source,live,frame,onEvidence,onCameraDem
       const current=options.current
       if (current.photo!==lastPhoto || current.threshold!==lastThreshold) return
       const latest=frame.current
-      const matches=model==='coco' && captured && latest && !current.photo && current.live && isFresh(captured,performance.now(),latest.reset,latest.epoch)
+      const matches=captured && latest && !current.photo && current.live && isFresh(captured,performance.now(),latest.reset,latest.epoch)
         ? matchWaste(result.detections,captured,snapshot.width,snapshot.height) : []
       setMatched(matches.length)
       onEvidence(captured && matches.length ? {frame:captured,matches} : null)
@@ -69,28 +69,26 @@ export default function DetectionPanel({source,live,frame,onEvidence,onCameraDem
         for(let i=0;i<area;i++){pixels[i]=rgba[i*4+2];pixels[i+area]=rgba[i*4+1];pixels[i+area*2]=rgba[i*4]}
         pendingFrame=current.photo ? null : frame.current;busy=true;lastPhoto=current.photo;lastThreshold=current.threshold;setStatus('Scanning');worker.postMessage({kind:'scan',pixels,width:snapshot.width,height:snapshot.height,threshold:current.threshold/100},[pixels.buffer])
       }catch(e){fail(e instanceof Error?e.message:String(e))}
-    },750)
+    },2000)
     return()=>{alive=false;window.clearInterval(timer);worker.terminate();onEvidence(null)}
   },[enabled,source,frame,onEvidence,model])
-  function toggle(){setEnabled(v=>!v);setStatus(enabled?'Off':'Loading');setError('');setScan(null);setMatched(0);onEvidence(null)}
   function loadPhoto(file:File|undefined){if(!file)return;const url=URL.createObjectURL(file);const image=new Image();image.onload=()=>{URL.revokeObjectURL(url);setPhoto(image);setPhotoName(file.name);setScan(null);setMatched(0);onEvidence(null)};image.onerror=()=>{URL.revokeObjectURL(url);setError('Unable to open image')};image.src=url}
   return <section className="panel detection-panel">
     <div className="panel-head"><h2>AI object detection</h2><span className={`status ${status==='Ready'||status==='Scanning'?'active':status==='Error'?'warning':''}`}><i/>{status}</span></div>
     <div className="control-body detection-body">
-      <div className="detection-model"><strong>YOLOX Nano</strong><span>{model==='coco'?'COCO - browser inference':'Custom marine debris - evaluation mode'}</span></div>
-      <div className="vision-tabs" role="group" aria-label="Detector model">
-        <button disabled={enabled} aria-pressed={model==='coco'} onClick={()=>{setModel('coco');setError('')}}>COCO</button>
-        <button disabled={enabled} aria-pressed={model==='marine'} onClick={()=>{setModel('marine');setError('')}}>Underwater</button>
-      </div>
+      <div className="detection-model"><strong>YOLOX Nano</strong><span>Automatic COCO inference · matched bottles assist navigation</span></div>
+      <div className="nav-target"><span>Latest frame · navigation matches</span><strong>{matched}</strong></div>
+      <div className="nav-target"><span>Raw predictions · inference time</span><strong>{scan?`${scan.detections.length} · ${Math.round(scan.ms)} ms`:'-'}</strong></div>
+      <details className="vision-settings-details"><summary>Raw AI predictions &amp; image test</summary>
+      <p className="hint">Unverified COCO predictions may contain incorrect land-object classes. Camera SIM labels are separate approximate scene annotations, not trained underwater AI.</p>
       <div className="detection-preview" hidden={!scan}><canvas ref={output} aria-label="Latest AI-annotated frame"/></div>
       {scan&&<><div className="detection-metrics"><div><span>Objects</span><strong>{scan.detections.length}</strong></div><div><span>Waste candidates</span><strong>{scan.detections.filter(d=>d.candidate).length}</strong></div><div><span>Inference</span><strong>{Math.round(scan.ms)} ms</strong></div></div><div className="detection-results">{scan.detections.length===0?<p className="hint">No objects above confidence threshold.</p>:scan.detections.map((d,i)=><div key={i}><span>{d.label}{d.candidate?' · candidate':''}</span><strong>{Math.round(d.score*100)}%</strong></div>)}</div></>}
-      <div className="nav-target"><span>Latest frame · navigation matches</span><strong>{matched}</strong></div>
       <label htmlFor="ai-confidence">Confidence threshold <strong>{threshold}%</strong></label><input id="ai-confidence" type="range" min="10" max="90" step="5" value={threshold} onChange={e=>setThreshold(Number(e.target.value))}/>
-      <button className="vision-reset" onClick={toggle}>{enabled?'Stop detection':'Start detection'}</button>
       <div className="detection-source"><label className="photo-upload">Test with image<input type="file" accept="image/*" onChange={e=>{loadPhoto(e.target.files?.[0]);e.target.value=''}}/></label><button className="vision-reset" disabled={!photo} onClick={()=>{setPhoto(null);setPhotoName('');setScan(null);setMatched(0);onEvidence(null)}}>Live camera</button></div>
       <p className="hint detection-source-name">Source: {photoName||'Enhanced camera'}{!photo&&!live?' (paused)':''}</p>
+      <p className="hint">Test images never control RoboFish. Return to Live camera after testing.</p>
+      </details>
       {error&&<p className="detection-error" role="alert">{error}</p>}
-      <p className="hint">{model==='coco'?'COCO model. Only matched bottle detections from the forward camera can seed YOLO-assisted navigation. Test images never control RoboFish.':'Custom model requires public/models/robofish_marine.onnx from the training pipeline. Evaluation only; sensor-guided navigation remains available.'}</p>
     </div>
   </section>
 }

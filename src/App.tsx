@@ -25,9 +25,11 @@ import ThreatPanel from './ThreatPanel'
 import MissionStatisticsPanel from './MissionStatisticsPanel'
 import PythonBackendPanel from './PythonBackendPanel'
 import './dashboard-compact.css'
+import { drawSceneAnnotations } from './sceneAnnotations'
+import type { SceneAnnotationFrame } from './sceneAnnotations'
 
 const dashboardTabs = [
-  ['mission', 'Mission control'], ['navigation', 'Navigation & sensors'], ['vision', 'Vision & Python'], ['safety', 'Marine safety'], ['statistics', 'Statistics'],
+  ['mission', 'Mission control'], ['navigation', 'Navigation & sensors'], ['safety', 'Marine safety'], ['statistics', 'Statistics'],
 ] as const
 type DashboardTab = typeof dashboardTabs[number][0]
 
@@ -52,7 +54,6 @@ const initial: Telemetry = { depth: 9.2, speed: 0, clearance: null, blocked: fal
 
 function App() {
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('mission')
-  const [visionView, setVisionView] = useState<'python' | 'browser'>('python')
   const cameraPanel = useRef<HTMLElement>(null)
   const cameraVisible = useRef(true)
   const detectorDemand = useRef(false)
@@ -66,7 +67,7 @@ function App() {
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
-  const [visionNavigation,setVisionNavigation] = useState(false)
+  const [visionNavigation,setVisionNavigation] = useState(true)
   const [visionEpoch,setVisionEpoch] = useState(0)
   const visionFrame = useRef<VisionFrame | null>(null)
   const evidence = useRef<VisionEvidence | null>(null)
@@ -104,7 +105,7 @@ function App() {
   const [dockRequest, setDockRequest] = useState(0)
   const [resumeRequest, setResumeRequest] = useState(0)
   const [telemetry, setTelemetry] = useState<Telemetry>(initial)
-  const [cameraEnabled, setCameraEnabled] = useState(true)
+  const cameraEnabled = true
   const [cameraReady, setCameraReady] = useState(false)
   const [onboardView, setOnboardView] = useState<OnboardView>('forward')
   const [vision, setVision] = useState<VisionSettings>(defaultVision)
@@ -114,6 +115,8 @@ function App() {
   const visionRef = useRef(vision)
   const frameReady = useRef(false)
   const cameraFrameAt = useRef(-Infinity)
+  const sceneAnnotations = useRef<SceneAnnotationFrame | null>(null)
+  const annotationCanvas = useRef<HTMLCanvasElement>(null)
   const lastStats = useRef(-Infinity)
   const capturedFeed = useRef<HTMLCanvasElement>(null)
   const feed = useRef<HTMLCanvasElement>(null)
@@ -131,7 +134,7 @@ function App() {
   }
 
   const host = useRef<HTMLDivElement>(null)
-  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:false, visionEpoch:0 })
+  const settings = useRef<OceanSettings>({ running: false, visibility: 85, view: 'orbit', reset: 0, mode: 'manual', drive: [], cameraEnabled: true, collectRequest: 0, visionNavigation:true, visionEpoch:0 })
   useEffect(() => {
     settings.current = { running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest, currentStrength }
   }, [running, visibility, view, reset, mode, drive, joystick, cameraEnabled, collectRequest, visionNavigation, visionEpoch, dockRequest, resumeRequest, currentStrength])
@@ -143,6 +146,8 @@ function App() {
     const enhancedCanvas = enhancedFeed.current
     if (!node || !cameraCanvas || !rawCanvas || !enhancedCanvas) return
     cameraFrameAt.current = -Infinity
+    sceneAnnotations.current = null
+    drawSceneAnnotations(annotationCanvas.current,[])
     frameReady.current = false
     lastStats.current = -Infinity
     try {
@@ -150,18 +155,18 @@ function App() {
         node,
         () => {
           settings.current.cameraDemand = cameraVisible.current || detectorDemand.current || pythonDemand.current
-          settings.current.cameraBackgroundOnly = !cameraVisible.current && !detectorDemand.current && pythonDemand.current
+          settings.current.cameraBackgroundOnly = !cameraVisible.current && (detectorDemand.current || pythonDemand.current)
           return settings.current
         },
         setTelemetry,
         cameraCanvas,
         () => { frameReady.current = true; setCameraReady(true) },
-        (capturedView, capturedFrame) => {
+        (capturedView, capturedFrame, annotations) => {
           setOnboardView(capturedView)
           visionFrame.current=null
           try {
             const stats = processCameraFrame(cameraCanvas, rawCanvas, enhancedCanvas, visionRef.current)
-            if(stats) { visionFrame.current=capturedFrame; cameraFrameAt.current=performance.now() }
+            if(stats) { visionFrame.current=capturedFrame; cameraFrameAt.current=performance.now(); sceneAnnotations.current=annotations; drawSceneAnnotations(annotationCanvas.current,annotations.objects) }
             const now = performance.now()
             if (stats && now - lastStats.current >= 500) {
               lastStats.current = now
@@ -229,14 +234,15 @@ function App() {
   function resetScene() {
     setRunning(false)
     invalidateVision()
-    setVisionNavigation(false)
+    setVisionNavigation(true)
     clearInputs()
     setVisibility(environments[environment].visibility)
     setCurrentStrength(environments[environment].current)
     setView('orbit')
     setMode('manual')
-    setCameraEnabled(true)
     cameraFrameAt.current = -Infinity
+    sceneAnnotations.current = null
+    drawSceneAnnotations(annotationCanvas.current,[])
     frameReady.current = false
     lastStats.current = -Infinity
     setCameraReady(false)
@@ -435,8 +441,9 @@ function App() {
                 </div>
                 <div className="camera-screen" hidden={cameraView === 'raw'}>
                   <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
+                  <canvas ref={annotationCanvas} className="scene-annotation-overlay" aria-hidden="true" />
                   {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
-                  <span className="camera-label">ENHANCED</span>
+                  <span className="camera-label">ENHANCED · SIM LABELS</span>
                 </div>
               </div>
               <div className="vision-tabs" role="group" aria-label="Camera output">
@@ -446,7 +453,6 @@ function App() {
               </div>
               <div className="camera-meta"><span>640 × 360 · Adaptive feed</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '-'}</span></div>
               <div className="camera-actions">
-                <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
                 <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
                 <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
               </div>
@@ -512,23 +518,13 @@ function App() {
             </section>
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
           </div>
-        </div>
-        <div className="dashboard-page" id="dashboard-navigation" hidden={dashboardTab !== 'navigation'}>
-          {dashboardTab === 'navigation' && <div className="dashboard-pair-grid navigation-detail-grid">
-          <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
-          <StableWaterQualityPanel samples={telemetry.waterSamples} />
-          </div>}
-        </div>
-        <div className="dashboard-page" id="dashboard-vision" hidden={dashboardTab !== 'vision'}>
-          <div className="vision-subnav" role="group" aria-label="Vision processing view">
-            <button type="button" aria-pressed={visionView === 'python'} onClick={() => setVisionView('python')}>Python system monitor</button>
-            <button type="button" aria-pressed={visionView === 'browser'} onClick={() => setVisionView('browser')}>Browser AI & image settings</button>
-          </div>
-          <div className="dashboard-pair-grid vision-detail-grid" hidden={visionView !== 'browser'}>
+          <section className="mission-vision-section" aria-label="Vision and Python processing">
+            <div className="mission-vision-heading"><h2>Vision &amp; Python</h2><span className="status"><i/>Auto-start enabled</span></div>
+            <div className="dashboard-pair-grid vision-detail-grid">
           <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} onCameraDemand={onDetectorDemand} key={reset} />
           <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
-              <div className="control-body">
+              <div className="control-body"><details className="vision-settings-details"><summary>Image enhancement settings</summary>
                 <div className="vision-options">
                   {([
                     { id: 'correction', label: 'Colour correction' },
@@ -553,10 +549,18 @@ function App() {
                   <p className="hint">Relative edge scores (0-100), not detection accuracy. Sharpening cannot recover lost detail. YOLO uses the enhanced feed; sensor-guided collection remains available.</p>
                 </div>
                 <button className="vision-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
+                </details>
               </div>
             </section>
-          </div>
-          <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} visible={dashboardTab === 'vision' && visionView === 'python'} onCameraDemand={onPythonDemand} frameAt={cameraFrameAt} camera={feed} cameraLive={cameraReady && cameraEnabled} />
+            </div>
+          <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} visible={dashboardTab === 'mission'} sceneAnnotations={sceneAnnotations} onCameraDemand={onPythonDemand} frameAt={cameraFrameAt} camera={feed} cameraLive={cameraReady && cameraEnabled} />
+          </section>
+        </div>
+        <div className="dashboard-page" id="dashboard-navigation" hidden={dashboardTab !== 'navigation'}>
+          {dashboardTab === 'navigation' && <div className="dashboard-pair-grid navigation-detail-grid">
+          <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
+          <StableWaterQualityPanel samples={telemetry.waterSamples} />
+          </div>}
         </div>
         <div className="dashboard-page" id="dashboard-safety" hidden={dashboardTab !== 'safety'}>
           {dashboardTab === 'safety' && <div className="dashboard-safety-grid" aria-label="Marine safety">

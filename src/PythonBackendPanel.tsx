@@ -3,13 +3,15 @@ import type { RefObject } from 'react'
 import type { Telemetry } from './ocean'
 import type { EnvironmentId } from './environments'
 import './backend-layout.css'
+import { annotationColor } from './sceneAnnotations'
+import type { SceneAnnotation, SceneAnnotationFrame } from './sceneAnnotations'
 
-type Props = { telemetry: Telemetry; environment: EnvironmentId; total: number; camera: RefObject<HTMLCanvasElement | null>; cameraLive: boolean; frameAt:RefObject<number>; visible:boolean; onCameraDemand:(enabled:boolean)=>void }
+type Props = { telemetry: Telemetry; environment: EnvironmentId; total: number; camera: RefObject<HTMLCanvasElement | null>; cameraLive: boolean; frameAt:RefObject<number>; visible:boolean; sceneAnnotations:RefObject<SceneAnnotationFrame | null>; onCameraDemand:(enabled:boolean)=>void }
 type Detection = { x:number; y:number; w:number; h:number; label:string; score:number; candidate:boolean }
 type Stage = { name:string; detail:string; elapsed_ms:number; duration_ms?:number; outcome?:string }
 type Analysis = { request_id:string; timestamp:string; elapsed_ms:number; risk:string; advisory:string; completion:number; items_per_minute:number; model_status:string; runtime?:{python:string;opencv:string;device:string}; water?:{ph:number|null;turbidity:number|null;temperature:number|null;oxygen:number|null}; image:null|{width:number;height:number;image_ms:number;inference_ms:number;model_status:string;detections:Detection[];preview_jpeg?:string|null;preview_ms?:number;inference_pipeline_ms?:number;raw_edge_energy:number;enhanced_edge_energy:number}; stages:Stage[] }
 type Event = { id:number; time:number; message:string; failed:boolean }
-type Exchange = { roundTrip:number; bytes:number; responseBytes:number; status:number; input:Omit<ReturnType<typeof reading>,'frame'>; sentFrame:boolean }
+type Exchange = { roundTrip:number; bytes:number; responseBytes:number; status:number; input:Omit<ReturnType<typeof reading>,'frame'>; sentFrame:boolean; annotations:SceneAnnotation[] }
 const configured = (import.meta.env.VITE_ROBOFISH_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
 const endpoint = import.meta.env.DEV ? '/robofish-api' : configured?.startsWith('https://') ? configured : ''
 const remote = !import.meta.env.DEV && Boolean(endpoint)
@@ -28,12 +30,12 @@ const milliseconds = (n:number|null|undefined) => n == null ? '-' : `${format(n)
 export default function PythonBackendPanel(props:Props) {
   const latest=useRef(props)
   useEffect(()=>{latest.current=props},[props])
-  const [enabled,setEnabled]=useState(false)
+  const enabled=true
   const {onCameraDemand,visible}=props
   useEffect(()=>{onCameraDemand(enabled && Boolean(endpoint));return ()=>onCameraDemand(false)},[enabled,onCameraDemand])
   const [result,setResult]=useState<Analysis|null>(null)
   const [exchange,setExchange]=useState<Exchange|null>(null)
-  const [status,setStatus]=useState('Standby')
+  const [status,setStatus]=useState(remote?'Connecting / waking backend':'Connecting')
   const [error,setError]=useState('')
   const [pending,setPending]=useState(false)
   const [events,setEvents]=useState<Event[]>([])
@@ -56,6 +58,7 @@ export default function PythonBackendPanel(props:Props) {
       let retryDelay=interval
       try{
         const {frame,...input}=reading(latest.current)
+        const annotations=frame ? [...(latest.current.sceneAnnotations.current?.objects??[])] : []
         const body=JSON.stringify({...input,frame})
         const bytes=new TextEncoder().encode(body).byteLength
         const response=await fetch(`${endpoint}/analyze`,{method:'POST',headers:{'Content-Type':'application/json'},body,signal:controller.signal})
@@ -65,7 +68,7 @@ export default function PythonBackendPanel(props:Props) {
         if(!payload.request_id||!Array.isArray(payload.stages)||!Number.isFinite(payload.elapsed_ms))throw new Error('Invalid backend response')
         if(!stopped){
           const roundTrip=performance.now()-started
-          setResult(payload);setExchange({roundTrip,bytes,responseBytes:new TextEncoder().encode(raw).byteLength,status:response.status,input,sentFrame:Boolean(frame)})
+          setResult(payload);setExchange({roundTrip,bytes,responseBytes:new TextEncoder().encode(raw).byteLength,status:response.status,input,sentFrame:Boolean(frame),annotations})
           setCounts(old=>({...old,success:old.success+1}));setStatus('Connected');setError('')
           log(`POST /analyze · HTTP ${response.status} · ${format(roundTrip)} ms client round trip · ${payload.risk} risk`)
         }
@@ -84,27 +87,28 @@ export default function PythonBackendPanel(props:Props) {
   return <section className="panel control python-backend-panel python-monitor" aria-label="Live Python system monitor">
     <div className="panel-head python-monitor-heading"><div><h2>Live Python system monitor</h2><p className="hint">FastAPI · OpenCV · YOLOX Nano · ONNX Runtime CPU</p></div><span className={`status ${enabled&&state==='Connected'?'active':''}`}><i/>{state}{enabled&&pending?' · Processing':''}</span></div>
     <div className="control-body backend-body">
-      <div className="python-monitor-actions"><button type="button" className="vision-reset" disabled={!endpoint} onClick={()=>{setEnabled(v=>!v);setPending(false);setStatus(enabled?'Standby':remote?'Connecting / waking backend':'Connecting');setError('')}}>{enabled?'Stop Python processing':'Start Python processing'}</button><button type="button" className="vision-reset" onClick={()=>setEvents([])} disabled={!events.length}>Clear activity log</button><span className="hint">{result?`Last response ${new Date(result.timestamp).toLocaleTimeString()}${!enabled||status!=='Connected'?' · retained result':''}`:'Awaiting first response'}</span></div>
+      <div className="python-monitor-actions"><span className="status"><i/>Automatic processing</span><span className="hint">{result?`Last response ${new Date(result.timestamp).toLocaleTimeString()}${status!=='Connected'?' · retained result':''}`:'Awaiting first response'}</span></div>
       {error&&<p className="hint backend-error" role="status">{error}. Check the Python service. A free hosted service may be waking up; automatic retry is enabled. Browser control remains available.</p>}
       <div className="backend-metrics python-monitor-metrics">
         <div><span>API processing</span><strong>{milliseconds(result?.elapsed_ms)}</strong></div>
         <div><span>Client round trip</span><strong>{milliseconds(exchange?.roundTrip)}</strong></div>
         <div><span>Python YOLOX</span><strong>{result?.model_status??'-'}</strong></div>
         <div><span>Risk assessment</span><strong>{result?.risk??'-'}</strong></div>
-        <div><span>Detected objects</span><strong>{inferenceReady?image.detections.length:'-'}</strong></div>
+        <div><span>Raw YOLO predictions</span><strong>{inferenceReady?image.detections.length:'-'}</strong></div>
         <div><span>Successful / failed requests</span><strong>{counts.success} / {counts.failed}</strong></div>
       </div>
       {result && <><div className="python-monitor-grid">
         <article className="python-monitor-card">
-          <h3>Python camera & detections</h3>
+          <h3>Python camera · simulated scene labels</h3>
           <div className="python-preview" style={{aspectRatio:image?`${image.width} / ${image.height}`:'16 / 9'}}>
-            {preview&&image?<><img src={`data:image/jpeg;base64,${preview}`} alt="Actual OpenCV processed virtual camera frame"/><svg viewBox={`0 0 ${image.width} ${image.height}`} aria-hidden="true">{image.detections.map((d,i)=><g key={i}><rect x={d.x} y={d.y} width={d.w} height={d.h} fill="none" stroke={d.candidate?'#7ce5cf':'#f2c875'} strokeWidth="2" vectorEffect="non-scaling-stroke"/><text x={d.x+2} y={Math.max(12,d.y-4)}>{d.label} {Math.round(d.score*100)}%</text></g>)}</svg></>:<span>{image?'Preview unavailable - restart the updated Python service if needed.':result?'No camera frame in this response.':'Start processing to view the Python camera output.'}</span>}
+            {preview&&image?<><img src={`data:image/jpeg;base64,${preview}`} alt="Actual OpenCV processed virtual camera frame"/><svg viewBox="0 0 640 360" aria-hidden="true">{(exchange?.annotations??[]).map((d,i)=><g key={i}><rect x={d.x*640} y={d.y*360} width={d.w*640} height={d.h*360} fill="none" stroke={annotationColor(d.kind)} strokeWidth="1.5" vectorEffect="non-scaling-stroke"/><text x={d.x*640+2} y={Math.max(12,d.y*360-4)}>{d.label}</text></g>)}</svg></>:<span>{image?'Preview unavailable - restart the updated Python service if needed.':result?'No camera frame in this response.':'Awaiting automatic Python camera processing.'}</span>}
           </div>
           <div className="backend-metrics python-image-metrics"><div><span>OpenCV processing</span><strong>{milliseconds(image?.image_ms)}</strong></div><div><span>YOLO inference + decoding</span><strong>{inferenceReady?milliseconds(image.inference_ms):'-'}</strong></div></div>
-          <div className="python-detection-list" aria-label="Latest Python object detections">
+          <details className="vision-settings-details"><summary>Raw YOLO predictions (unverified)</summary><div className="python-detection-list" aria-label="Latest Python object detections">
             {inferenceReady&&image.detections.length?image.detections.map((d,i)=><div className="python-data-row" key={i}><span>{d.label}{d.candidate?' · debris candidate':''}</span><strong>{format(d.score*100)}%</strong></div>):<p className="hint">{inferenceReady?'No objects above the model confidence threshold (25%).':`Inference ${image?.model_status??'not yet run'}.`}</p>}
           </div>
-          <p className="hint">COCO predictions are not confirmed underwater debris or shark recognition. Edge energy raw / enhanced: {format(image?.raw_edge_energy)} / {format(image?.enhanced_edge_energy)}.</p>
+          </details>
+          <p className="hint">Overlay labels are projected simulator objects, not YOLO classifications. COCO predictions are unverified. Edge energy raw / enhanced: {format(image?.raw_edge_energy)} / {format(image?.enhanced_edge_energy)}.</p>
         </article>
         <article className="python-monitor-card">
           <h3>Python processing pipeline</h3>
@@ -134,12 +138,13 @@ export default function PythonBackendPanel(props:Props) {
         </article>
         <article className="python-monitor-card">
           <h3>Live API activity</h3>
+          <button type="button" className="vision-reset" onClick={()=>setEvents([])} disabled={!events.length}>Clear activity log</button>
           <p className="hint">Latest 24 actual requests and failures in this browser session.</p>
           <div className="python-event-log" role="log" aria-live="off">{events.length?events.map(event=><div key={event.id} className={event.failed?'backend-error':''}><time>{new Date(event.time).toLocaleTimeString()}</time><span>{event.message}</span></div>):<p className="hint">No activity yet.</p>}</div>
         </article>
         </div>
       </details></>}
-      {!result && <p className="hint">{enabled ? "Waiting for the first backend response. The cloud service may be waking up." : "Start Python processing to view live camera inference, processing stages and API activity."}</p>}
+      {!result && <p className="hint">{enabled ? "Waiting for the first backend response. The cloud service may be waking up." : "Automatic processing is unavailable."}</p>}
       {!result && events.length > 0 && <details className="python-advanced"><summary>API activity ({events.length})</summary><div className="python-event-log" role="log" aria-live="off">{events.map(event=><div key={event.id} className={event.failed?'backend-error':''}><time>{new Date(event.time).toLocaleTimeString()}</time><span>{event.message}</span></div>)}</div></details>}
       <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':`Sends virtual telemetry and a compressed camera frame about every ${interval/1000} seconds after each response. Processing pauses when the browser page is hidden.${remote?' Hosted service may sleep between sessions.':''}`} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Detailed request data is under API details.</p>
     </div>
