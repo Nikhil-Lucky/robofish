@@ -61,3 +61,10 @@ assert(css.includes('.mission-controls-grid > .movement-panel { grid-column:1/-1
 assert(python.includes('Older Python API response detected') && python.includes('milliseconds(stage.elapsed_ms)'))
 assert(python.includes('Actual OpenCV processed virtual camera frame'))
 console.log('PASS compact full-width disclosures and legacy backend response handling (source checks)')
+
+assert(python.includes('const previewInterval = remote ? 4000 : 1000'))
+assert(python.includes('monitorOnscreen.current?previewInterval:interval'))
+assert(python.includes('encoded.length <= 466664'))
+assert(python.includes('not a live video stream'))
+assert(css.includes('max-width:640px'))
+console.log('PASS bounded high-quality camera encoding, visibility-aware Python snapshot cadence and native preview sizing (source checks)')

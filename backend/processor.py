@@ -57,9 +57,14 @@ def decode_frame(encoded):
 
 
 def enhance(frame):
-    # Mild LAB luminance enhancement + denoising; never claim recovered detail.
-    lab = cv2.cvtColor(cv2.medianBlur(frame,3), cv2.COLOR_BGR2LAB)
-    lab[:,:,0] = cv2.createCLAHE(clipLimit=2.0,tileGridSize=(8,8)).apply(lab[:,:,0])
+    # Preserve fine reef texture: blend mild local contrast into luminance,
+    # rather than median filtering away small features on every frame.
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+    luminance = lab[:,:,0]
+    contrast = cv2.createCLAHE(clipLimit=1.6,tileGridSize=(8,8)).apply(luminance)
+    mixed = cv2.addWeighted(luminance, .65, contrast, .35, 0)
+    soft = cv2.GaussianBlur(mixed, (3,3), .7)
+    lab[:,:,0] = cv2.addWeighted(mixed, 1.15, soft, -.15, 0)
     return cv2.cvtColor(lab,cv2.COLOR_LAB2BGR)
 
 
@@ -131,7 +136,7 @@ def process_image(encoded):
     preview_jpeg=None
     # Retain original dimensions for matching scene annotations. Reduce JPEG
     # quality only when a high-detail image exceeds the response budget.
-    for quality in (72,55,40,25):
+    for quality in (94,88,80,72,55,40,25):
         ok, preview=cv2.imencode('.jpg',enhanced,[cv2.IMWRITE_JPEG_QUALITY,quality])
         if ok and preview.nbytes<=350_000:
             preview_jpeg=base64.b64encode(preview).decode('ascii')

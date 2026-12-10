@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 from backend.main import app
-from backend.processor import decode_yolox
+from backend.processor import decode_yolox, enhance, edge_energy
 
 class BackendTests(unittest.TestCase):
     def setUp(self):
@@ -13,7 +13,7 @@ class BackendTests(unittest.TestCase):
         self.data=dict(environment='ocean',seconds=60,depth=9.2,speed=0,collected=12,total=48,battery=90,hull=100,nearest=10,closing_speed=0,nearby=0,ph=8.1,turbidity=10,temperature=24,oxygen=7)
     def test_health(self):
         health=self.client.get('/health').json()
-        self.assertEqual(health['status'],'online'); self.assertEqual(health['api_version'],'1.4'); self.assertIn('camera_preview',health['capabilities'])
+        self.assertEqual(health['status'],'online'); self.assertEqual(health['api_version'],'1.5'); self.assertIn('camera_preview',health['capabilities'])
     def test_telemetry(self):
         r=self.client.post('/analyze',json=self.data); self.assertEqual(r.status_code,200); a=r.json(); self.assertEqual(a['completion'],25); self.assertEqual(a['items_per_minute'],12); self.assertEqual(a['risk'],'Low'); self.assertIsNone(a['image'])
     def test_threat(self):
@@ -33,7 +33,7 @@ class BackendTests(unittest.TestCase):
         box=dict(x=5.,y=6.,w=20.,h=30.,label='bottle',score=.8,candidate=True)
         with patch('backend.processor.infer',return_value=('ready',[box],4.2)):
             r=self.client.post('/analyze',json=self.data); self.assertEqual(r.status_code,200); a=r.json()
-        self.assertEqual(a['api_version'],'1.4')
+        self.assertEqual(a['api_version'],'1.5')
         out=a['image']; preview=cv2.imdecode(np.frombuffer(base64.b64decode(out['preview_jpeg']),np.uint8),cv2.IMREAD_COLOR)
         self.assertEqual(preview.shape,img.shape); self.assertEqual(out['detections'],[box]); self.assertEqual(out['inference_ms'],4.2)
         stages={x['name']:x for x in a['stages']}
@@ -53,6 +53,22 @@ class BackendTests(unittest.TestCase):
         self.assertLessEqual(len(encoded),350000)
         preview=cv2.imdecode(np.frombuffer(encoded,np.uint8),cv2.IMREAD_COLOR)
         self.assertEqual(preview.shape,img.shape)
+    def test_detail_preserving_camera(self):
+        # Fine checker texture must remain visible after processing.
+        yy,xx=np.indices((360,640))
+        l=(110+20*((xx+yy)%2)).astype(np.uint8)
+        frame=np.stack([l,l,l],axis=-1)
+        out=enhance(frame)
+        self.assertEqual(out.shape,frame.shape)
+        self.assertGreaterEqual(edge_energy(out),edge_energy(frame)*.85)
+        ok,jpg=cv2.imencode('.jpg',frame,[cv2.IMWRITE_JPEG_QUALITY,94]); self.assertTrue(ok)
+        self.data['frame']=base64.b64encode(jpg).decode()
+        with patch('backend.processor.infer',return_value=('ready',[],4.2)):
+            r=self.client.post('/analyze',json=self.data)
+        self.assertEqual(r.status_code,200)
+        preview=cv2.imdecode(np.frombuffer(base64.b64decode(r.json()['image']['preview_jpeg']),np.uint8),cv2.IMREAD_COLOR)
+        self.assertEqual(preview.shape,frame.shape)
+        self.assertGreaterEqual(edge_energy(preview),edge_energy(frame)*.65)
     def test_monitor_skipped_camera(self):
         a=self.client.post('/analyze',json=self.data).json()
         self.assertIsNone(a['image']); self.assertEqual(a['stages'][-1]['outcome'],'skipped')

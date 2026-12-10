@@ -16,11 +16,21 @@ const configured = (import.meta.env.VITE_ROBOFISH_API_URL as string | undefined)
 const endpoint = import.meta.env.DEV ? '/robofish-api' : configured?.startsWith('https://') ? configured : ''
 const remote = !import.meta.env.DEV && Boolean(endpoint)
 const interval = remote ? 8000 : 4000
+const previewInterval = remote ? 4000 : 1000
+
+// Keep the original 640 × 360 pixels and stay within the Python JPEG limit.
+function encodeCameraFrame(canvas:HTMLCanvasElement) {
+  for(const quality of [.94,.88,.80,.65]) {
+    const encoded=canvas.toDataURL('image/jpeg',quality).split(',')[1]
+    if(encoded && encoded.length <= 466664)return encoded
+  }
+  return undefined
+}
 
 function reading({telemetry:t,environment,total,camera,cameraLive,frameAt}:Props) {
   const w=t.waterSamples?.at(-1), threat=t.threat
   const canvas=camera.current
-  const frame=cameraLive && performance.now()-frameAt.current < 2500 && canvas && canvas.width>0 && canvas.height>0 ? canvas.toDataURL('image/jpeg',.65).split(',')[1] : undefined
+  const frame=cameraLive && performance.now()-frameAt.current < 2500 && canvas && canvas.width>0 && canvas.height>0 ? encodeCameraFrame(canvas) : undefined
   return {environment,seconds:t.missionSeconds??0,depth:t.depth,speed:Math.max(0,t.speed),collected:t.collection?.collected.length??0,total,battery:Math.max(0,Math.min(100,t.power?.percent??100)),hull:Math.max(0,Math.min(100,threat?.health??100)),nearest:threat?.nearest??null,closing_speed:threat?.approachSpeed??0,impact_seconds:threat?.impactSeconds??null,nearby:threat?.nearby??0,ph:w?.ph??null,turbidity:w?.turbidity??null,temperature:w?.temperature??null,oxygen:w?.oxygen??null,frame}
 }
 
@@ -41,6 +51,17 @@ export default function PythonBackendPanel(props:Props) {
   const [events,setEvents]=useState<Event[]>([])
   const [counts,setCounts]=useState({success:0,failed:0})
   const eventId=useRef(0)
+  const monitorRef=useRef<HTMLElement>(null)
+  const monitorOnscreen=useRef(false)
+  useEffect(()=>{
+    monitorOnscreen.current=false
+    const node=monitorRef.current
+    if(!visible || !node)return
+    if(typeof IntersectionObserver==='undefined'){monitorOnscreen.current=true;return}
+    const observer=new IntersectionObserver(([entry])=>{monitorOnscreen.current=entry.isIntersecting},{rootMargin:'100px 0px',threshold:0})
+    observer.observe(node)
+    return ()=>{observer.disconnect();monitorOnscreen.current=false}
+  },[visible])
   useEffect(()=>{
     if(!enabled||!endpoint)return
     let stopped=false, timer:ReturnType<typeof setTimeout>|undefined, controller:AbortController|undefined
@@ -55,7 +76,7 @@ export default function PythonBackendPanel(props:Props) {
       const timeout=setTimeout(()=>controller?.abort(),remote?90000:20000)
       setPending(true)
       const started=performance.now()
-      let retryDelay=interval
+      let retryDelay=monitorOnscreen.current?previewInterval:interval
       try{
         const {frame,...input}=reading(latest.current)
         const annotations=frame ? [...(latest.current.sceneAnnotations.current?.objects??[])] : []
@@ -73,7 +94,7 @@ export default function PythonBackendPanel(props:Props) {
           log(`POST /analyze · HTTP ${response.status} · ${format(roundTrip)} ms client round trip · ${payload.risk} risk`)
         }
       }catch(e){retryDelay=remote?15000:interval;if(!stopped){const message=e instanceof Error?e.message:'Connection failed';setStatus('Unavailable');setError(message);setCounts(old=>({...old,failed:old.failed+1}));log(`POST /analyze failed · ${message}`,true)}}
-      finally{clearTimeout(timeout);if(!stopped){setPending(false);timer=setTimeout(tick,retryDelay)}}
+      finally{clearTimeout(timeout);if(!stopped){setPending(false);timer=setTimeout(tick,document.hidden?interval:retryDelay)}}
     }
     timer=setTimeout(tick,200)
     return ()=>{stopped=true;controller?.abort();if(timer)clearTimeout(timer)}
@@ -85,12 +106,13 @@ export default function PythonBackendPanel(props:Props) {
   const outdated=Boolean(result && ((image && !('preview_jpeg' in image)) || result.stages.some(stage=>stage.duration_ms==null)))
   const source=exchange?.input
   if(!visible)return null
-  return <section className="panel control python-backend-panel python-monitor" aria-label="Live Python system monitor">
+  return <section ref={monitorRef} className="panel control python-backend-panel python-monitor" aria-label="Live Python system monitor">
     <div className="panel-head python-monitor-heading"><div><h2>Live Python system monitor</h2><p className="hint">FastAPI · OpenCV · YOLOX Nano · ONNX Runtime CPU</p></div><span className={`status ${enabled&&state==='Connected'?'active':''}`}><i/>{state}{enabled&&pending?' · Processing':''}</span></div>
     <div className="control-body backend-body">
       <div className="python-monitor-actions"><span className="status"><i/>Automatic processing</span><span className="hint">{result?`Last response ${new Date(result.timestamp).toLocaleTimeString()}${status!=='Connected'?' · retained result':''}`:'Awaiting first response'}</span></div>
       {error&&<p className="hint backend-error" role="status">{error}. Check the Python service. A free hosted service may be waking up; automatic retry is enabled. Browser control remains available.</p>}
       {outdated&&<p className="hint backend-error" role="status">Older Python API response detected. Restart the local Python server or redeploy the Render service to enable the processed camera and stage timings.</p>}
+      {result&&!outdated&&result.api_version!=='1.5'&&<p className="hint backend-error" role="status">Camera quality update requires Python API 1.5. Restart the local service or check the Render deployment.</p>}
       <div className="backend-metrics python-monitor-metrics">
         <div><span>API processing</span><strong>{milliseconds(result?.elapsed_ms)}</strong></div>
         <div><span>Client round trip</span><strong>{milliseconds(exchange?.roundTrip)}</strong></div>
@@ -101,10 +123,12 @@ export default function PythonBackendPanel(props:Props) {
       </div>
       {result && <><div className="python-monitor-grid">
         <article className="python-monitor-card">
-          <h3>Python camera · simulated scene labels</h3>
+          <h3>Python processed camera</h3>
+          <p className="hint">Sampled frames · simulated scene labels · not a live video stream</p>
           <div className={`python-preview${preview?'':' is-empty'}`} style={{aspectRatio:image?`${image.width} / ${image.height}`:'16 / 9'}}>
             {preview&&image?<><img src={`data:image/jpeg;base64,${preview}`} alt="Actual OpenCV processed virtual camera frame"/><svg viewBox="0 0 640 360" aria-hidden="true">{(exchange?.annotations??[]).map((d,i)=><g key={i}><rect x={d.x*640} y={d.y*360} width={d.w*640} height={d.h*360} fill="none" stroke={annotationColor(d.kind)} strokeWidth="1.5" vectorEffect="non-scaling-stroke"/><text x={d.x*640+2} y={Math.max(12,d.y*360-4)}>{d.label}</text></g>)}</svg></>:<span>{image?(outdated?'Python preview requires the updated backend.':'Python did not return a preview for this frame.'):result?'No camera frame in this response.':'Awaiting automatic Python camera processing.'}</span>}
           </div>
+          {preview&&image&&<p className="hint python-frame-caption">{image.width} × {image.height} · {result?.timestamp?new Date(result.timestamp).toLocaleTimeString():''} · {status==='Connected'?'Latest processed snapshot':'Last successful snapshot'}</p>}
           <div className="backend-metrics python-image-metrics"><div><span>OpenCV processing</span><strong>{milliseconds(image?.image_ms)}</strong></div><div><span>YOLO inference + decoding</span><strong>{inferenceReady?milliseconds(image.inference_ms):'-'}</strong></div></div>
           <details className="vision-settings-details"><summary>Raw YOLO predictions (unverified)</summary><div className="python-detection-list" aria-label="Latest Python object detections">
             {inferenceReady&&image.detections.length?image.detections.map((d,i)=><div className="python-data-row" key={i}><span>{d.label}{d.candidate?' · debris candidate':''}</span><strong>{format(d.score*100)}%</strong></div>):<p className="hint">{inferenceReady?'No objects above the model confidence threshold (25%).':`Inference ${image?.model_status??'not yet run'}.`}</p>}
@@ -149,7 +173,7 @@ export default function PythonBackendPanel(props:Props) {
       </details></>}
       {!result && <p className="hint">{enabled ? "Waiting for the first backend response. The cloud service may be waking up." : "Automatic processing is unavailable."}</p>}
       {!result && events.length > 0 && <details className="python-advanced"><summary>API activity ({events.length})</summary><div className="python-event-log" role="log" aria-live="off">{events.map(event=><div key={event.id} className={event.failed?'backend-error':''}><time>{new Date(event.time).toLocaleTimeString()}</time><span>{event.message}</span></div>)}</div></details>}
-      <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':`Sends virtual telemetry and a compressed camera frame about every ${interval/1000} seconds after each response. Processing pauses when the browser page is hidden.${remote?' Hosted service may sleep between sessions.':''}`} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Detailed request data is under API details.</p>
+      <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':`Sends virtual telemetry and a compressed camera frame about every ${previewInterval/1000} seconds while this monitor is visible, or ${interval/1000} seconds elsewhere, after each response. Python output is a sampled snapshot; the onboard camera is the live feed. Processing pauses when the browser page is hidden.${remote?' Hosted service may sleep between sessions.':''}`} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Detailed request data is under API details.</p>
     </div>
   </section>
 }

@@ -135,3 +135,8 @@
   .vision-settings-grid .vision-options { grid-template-columns:minmax(0,1fr); }
   .vision-compact-stack .enhancement-reset { width:calc(100% - 24px); }
 }
+
+/* Update 39: display sampled Python frames at native size instead of magnifying JPEG artifacts. */
+.dashboard-page .python-preview { width:100%;max-width:640px; margin-inline:auto; }
+.dashboard-page .python-frame-caption { text-align:center; margin:0; font-size:12px; }
+.dashboard-page .python-preview svg text { font-size:11px; stroke-width:2px; }

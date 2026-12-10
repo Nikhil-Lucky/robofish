@@ -15,7 +15,7 @@ from .public_guard import PublicGuard
 from cv2 import __version__ as _opencv_version
 
 
-API_VERSION='1.4'
+API_VERSION='1.5'
 app=FastAPI(title='RoboFish Python Service',version=API_VERSION)
 origins=[x.strip() for x in os.getenv('ROBOFISH_ORIGINS','').split(',') if x.strip()]
 public=os.getenv('ROBOFISH_PUBLIC','0')=='1'
@@ -46,7 +46,7 @@ class Reading(BaseModel):
 
 @app.get('/health')
 def health():
-    return {'status':'online','api_version':API_VERSION,'capabilities':['camera_preview','stage_durations'],'service':'RoboFish Python','python':platform.python_version(),'model_status':model_status()}
+    return {'status':'online','api_version':API_VERSION,'capabilities':['camera_preview','stage_durations','detail_preserving_preview'],'service':'RoboFish Python','python':platform.python_version(),'model_status':model_status()}
 
 @app.post('/analyze')
 def analyze(data:Reading):
@@ -75,7 +75,7 @@ def analyze(data:Reading):
             image_start=(perf_counter()-start)*1000
             try: image=process_image(data.frame)
             except ValueError as exc: raise HTTPException(422,str(exc)) from exc
-            stage('OpenCV processing',f'{image["width"]} × {image["height"]} · median denoise / LAB CLAHE',image['image_ms'],elapsed_at=image_start+image['image_ms'])
+            stage('OpenCV processing',f'{image["width"]} × {image["height"]} · detail-preserving LAB contrast / light sharpening',image['image_ms'],elapsed_at=image_start+image['image_ms'])
             stage('YOLOX inference',f'{len(image["detections"])} detections · CPU inference + decoding {image["inference_ms"]} ms' if image['model_status']=='ready' else f'Model {image["model_status"]}; no valid inference result',image['inference_pipeline_ms'],'complete' if image['model_status']=='ready' else 'unavailable',elapsed_at=image_start+image['image_ms']+image['inference_pipeline_ms'])
             stage('Preview encoding','Processed JPEG' if image['preview_jpeg'] else 'Preview unavailable',image['preview_ms'],'complete' if image['preview_jpeg'] else 'unavailable')
         else:
