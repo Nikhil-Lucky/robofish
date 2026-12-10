@@ -78,3 +78,11 @@ assert(css.includes('.python-pipeline-table { width:100%; border-collapse:collap
 const syntax=ts.transpileModule(python,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true,fileName:'PythonBackendPanel.tsx'})
 assert.equal(syntax.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0)
 console.log('PASS compact measured pipeline, exceptional statuses, detailed results disclosure and TSX syntax (source checks)')
+
+assert(app.includes('control-body movement-layout') && app.includes('movement-mode-group') && app.includes('movement-key-group'))
+assert(app.includes('movement-key-caption') && app.includes('hint movement-hint'))
+assert(css.includes('height:60px; min-height:60px; min-width:0;'))
+assert(css.includes('.movement-layout .movement-hint { grid-column:1/-1;'))
+const movementSyntax=ts.transpileModule(app,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true,fileName:'App.tsx'})
+assert.equal(movementSyntax.diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0)
+console.log('PASS grouped movement controls, equal button heights, full-width help, responsive source integration and TSX syntax')

@@ -461,7 +461,9 @@ function App() {
           <div className="mission-controls-grid">
             <section className="panel control movement-panel">
               <div className="panel-head"><h2>Movement</h2></div>
-              <div className="control-body">
+              <div className="control-body movement-layout">
+                <div className="movement-group movement-mode-group">
+                  <span className="movement-group-label">Control mode</span>
                 <div className="mode-switch" role="group" aria-label="Movement mode">
                   {(['manual', 'auto', 'cruise'] as const).map((m) => (
                     <button key={m} aria-pressed={mode === m} onClick={() => { if (m!==mode) { invalidateVision(); clearInputs(); setMode(m) } }}>
@@ -469,8 +471,10 @@ function App() {
                     </button>
                   ))}
                 </div>
+                </div>
                 {mode === 'manual' ? (
-                  <>
+                  <div className="movement-group movement-key-group">
+                    <span className="movement-group-label">Manual controls</span>
                     <div className="drive-grid" role="group" aria-label="Fish movement controls">
                       {moves.map((m) => (
                         <button
@@ -488,16 +492,18 @@ function App() {
                           onBlur={() => { releaseInput(`button:${m.id}:Space`); releaseInput(`button:${m.id}:Enter`) }}
                         >
                           <span aria-hidden="true">{m.glyph}</span>
-                          <small>{m.label}</small>
-                          <kbd>{m.key}</kbd>
+                          <span className="movement-key-caption"><small>{m.label}</small><kbd>{m.key}</kbd></span>
                         </button>
                       ))}
                     </div>
-                    <p className="hint">Combine movement keys. Press C to collect nearby waste.</p>
-                  </>
+                  </div>
                 ) : (
-                  <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Prioritizes YOLO-matched bottles, avoids rocks in 3D and collects other debris using simulated sensors.' : 'Searches, swims above or around rocks, and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                  <div className="movement-group movement-auto-group">
+                    <span className="movement-group-label">{mode === 'auto' ? 'Autonomous control' : 'Cruise control'}</span>
+                    <p className="hint cruise-hint">{mode === 'auto' ? visionNavigation ? 'Prioritizes YOLO-matched bottles, avoids rocks in 3D and collects other debris using simulated sensors.' : 'Searches, swims above or around rocks, and collects debris using simulated sensors.' : 'Follows a preset curved route with collision protection.'}</p>
+                  </div>
                 )}
+                {mode === 'manual' && <p className="hint movement-hint">Combine movement keys. Press C to collect nearby waste.</p>}
               </div>
             </section>
             <section className="panel control">
