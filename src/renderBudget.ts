@@ -19,8 +19,9 @@ export class RenderBudget {
   pixelRatio(width: number, height: number, dpr: number, mobile: boolean) {
     return Math.min(dpr || 1, mobile ? 1.25 : 1.7, Math.sqrt(2_100_000 / Math.max(1,width*height)))
   }
-  captureInterval(running: boolean, collecting: boolean) {
+  captureInterval(running: boolean, collecting: boolean, backgroundOnly = false) {
     // First frame and changes of camera view are handled immediately by ocean.ts.
+    if (backgroundOnly) return Math.max(1000, this.interval)
     return running || collecting ? this.interval : Math.max(333.34, this.interval)
   }
 }

@@ -87,7 +87,7 @@ export default memo(function MissionStatisticsPanel({samples=EMPTY_SAMPLES,picku
   },[])
   return <section ref={root} className="mission-statistics" id="mission-statistics" aria-labelledby="statistics-heading">
     <div className="statistics-heading"><div><h2 id="statistics-heading">Mission statistics</h2><p>Live performance, marine safety and virtual water quality readings.</p></div><span className={`statistics-recording status ${running?'active':''}`}><i/>{running?'Recording':samples.length?'Recorded':'Standby'} · {samples.length.toLocaleString()} samples</span></div>
-    <StatisticsGrid samples={near?samples:EMPTY_SAMPLES} pickups={near?pickups:EMPTY_PICKUPS} total={total}/>
+    {samples.length > 0 ? <StatisticsGrid samples={near?samples:EMPTY_SAMPLES} pickups={near?pickups:EMPTY_PICKUPS} total={total}/> : <div className="panel statistics-wait">Start a mission to record live graphs and collection statistics.</div>}
     <p className="statistics-note">Charts use recorded active mission samples (about once per simulation second). Long histories are condensed for display; CSV and JSON exports retain the original samples. All water quality, hull integrity and marine deterrent readings are simulated. Collection progress measures debris removed, not water chemistry improvement.</p>
   </section>
 })

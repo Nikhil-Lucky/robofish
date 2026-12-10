@@ -37,7 +37,7 @@ import type { VisionFrame, VisionEvidence, ProjectedWaste } from './visionNaviga
 export type ViewMode = 'orbit' | 'follow' | 'top'
 export type OnboardView = 'forward' | 'collection'
 export type Telemetry = { depth: number; speed: number; clearance: number | null; blocked: boolean; stops: number; navigation?: NavigationSnapshot; collection?: CollectionSnapshot; waterSamples?: readonly WaterSample[]; missionSeconds?: number; missionDistance?: number; missionLog?: MissionLogSnapshot; power?: PowerSnapshot; current?: WaterCurrent; marine?: MarineSnapshot; threat?: ThreatSnapshot }
-export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number; currentStrength?: number }
+export type OceanSettings = { running: boolean; visibility: number; view: ViewMode; reset: number; mode: 'manual' | 'cruise' | 'auto'; drive: readonly Drive[]; joystick?: JoystickInput; cameraEnabled: boolean; collectRequest: number; visionNavigation: boolean; visionEpoch: number; dockRequest?: number; resumeRequest?: number; currentStrength?: number; cameraDemand?: boolean; cameraBackgroundOnly?: boolean }
 const world = generateWorld()
 export const sceneCounts = { waste: world.litter.length, obstacles: world.rocks.length }
 const NAV_DEPTH = WATER_SURFACE_Y
@@ -447,9 +447,14 @@ export function createOcean(
   fish.position.set(0, CRUISE_Y, 2.6)
   fish.rotation.y = Math.PI / 2
 
+  let layoutVisible = true
   const resize = () => {
-    const w = Math.max(1, host.clientWidth)
-    const h = Math.max(1, host.clientHeight)
+    const w = host.clientWidth
+    const h = host.clientHeight
+    // Hidden dashboard tabs have zero layout size. Keep the existing drawing
+    // buffer so the virtual camera can still capture for active AI consumers.
+    layoutVisible = w >= 2 && h >= 2
+    if (!layoutVisible) return
     const ratio = renderBudget.pixelRatio(w,h,window.devicePixelRatio || 1,window.innerWidth < 760)
     // ResizeObserver can fire without a real size change. Avoid reallocating
     // the WebGL drawing buffer unnecessarily; retain the original sharp DPR.
@@ -463,6 +468,9 @@ export function createOcean(
   const observer = new ResizeObserver(resize)
   observer.observe(host)
   resize()
+  let viewportVisible = true
+  const visibilityObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => { viewportVisible = entry.isIntersecting }, { rootMargin: '60px 0px' })
+  visibilityObserver?.observe(host)
 
   let frame = 0
   let last = performance.now()
@@ -529,11 +537,11 @@ export function createOcean(
   let hasFrame = false
   let lastOnboardView: OnboardView | undefined
 
-  function captureCamera(now: number, running: boolean) {
+  function captureCamera(now: number, running: boolean, backgroundOnly: boolean) {
     const pickup = collector.active
     const onboardView: OnboardView = pickup ? 'collection' : 'forward'
     // Switch immediately when collection begins or ends, even between regular frames.
-    if (onboardView === lastOnboardView && now - lastCapture < renderBudget.captureInterval(running, Boolean(pickup))) return
+    if (onboardView === lastOnboardView && now - lastCapture < renderBudget.captureInterval(running, Boolean(pickup), backgroundOnly)) return
     lastCapture = now
     renderer.getSize(renderSize)
     renderer.getDrawingBufferSize(bufferSize)
@@ -858,7 +866,7 @@ export function createOcean(
 
     // Ambient sway continues before Start, just like the marine fish animation.
     const ambientCurrent=waterCurrent(elapsed,s.currentStrength??DEFAULT_CURRENT)
-    if (now-lastPlantUpdate >= 32) {
+    if (((viewportVisible && layoutVisible) || (s.cameraEnabled && s.cameraDemand !== false)) && now-lastPlantUpdate >= 32) {
       lastPlantUpdate=now
       for (const {mesh: plant,patches} of plants) {
         patches.forEach((patch,index)=>plant.setMatrixAt(index,plantMatrix(patch,elapsed,ambientCurrent.x,ambientCurrent.z)))
@@ -909,8 +917,9 @@ export function createOcean(
     }
 
     controls.update()
-    if (s.cameraEnabled) captureCamera(now, s.running)
-    renderer.render(scene, camera)
+    const mainVisible = viewportVisible && layoutVisible
+    if (s.cameraEnabled && s.cameraDemand !== false) captureCamera(now, s.running, Boolean(s.cameraBackgroundOnly))
+    if (mainVisible) renderer.render(scene, camera)
     frame = requestAnimationFrame(animate)
   }
 
@@ -918,6 +927,7 @@ export function createOcean(
   return () => {
     cancelAnimationFrame(frame)
     observer.disconnect()
+    visibilityObserver?.disconnect()
     controls.dispose()
     const materials = new Set<THREE.Material>()
     const geometries = new Set<THREE.BufferGeometry>()

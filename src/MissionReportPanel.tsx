@@ -9,7 +9,6 @@ export default function MissionReportPanel({ data }: { data: MissionReportInput 
   const seconds = Math.floor(data.missionSeconds ?? 0)
   const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
   const samples = data.missionLog?.samples.length ?? 0
-  const collected = data.collection?.collected.length ?? 0
   const canExport = samples > 0
   return <section className="panel report-panel" id="mission-report">
     <div className="panel-head"><h2>Mission data</h2><span className="sensor-state">{data.running ? 'Recording' : samples ? 'Recorded' : 'Standby'}</span></div>
@@ -18,7 +17,6 @@ export default function MissionReportPanel({ data }: { data: MissionReportInput 
         <div><span>Active time</span><strong>{time}</strong></div>
         <div><span>Distance travelled</span><strong>{(data.missionDistance ?? 0).toFixed(1)} m</strong></div>
         <div><span>Sensor samples</span><strong>{samples}</strong></div>
-        <div><span>Waste collected</span><strong>{collected} / {data.total}</strong></div>
       </div>
       <div className="report-actions">
         <button className="vision-reset" disabled={!canExport} onClick={() => downloadMissionReport(data,'csv')}>Export CSV</button>

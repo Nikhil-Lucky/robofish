@@ -24,6 +24,12 @@ import './final-layout.css'
 import ThreatPanel from './ThreatPanel'
 import MissionStatisticsPanel from './MissionStatisticsPanel'
 import PythonBackendPanel from './PythonBackendPanel'
+import './dashboard-compact.css'
+
+const dashboardTabs = [
+  ['mission', 'Mission control'], ['navigation', 'Navigation & sensors'], ['vision', 'Vision & Python'], ['safety', 'Marine safety'], ['statistics', 'Statistics'],
+] as const
+type DashboardTab = typeof dashboardTabs[number][0]
 
 const StableWaterQualityPanel = memo(WaterQualityPanel)
 const StableDetectionPanel = memo(DetectionPanel)
@@ -45,6 +51,21 @@ const moves: { id: Drive; label: string; glyph: string; key: string }[] = [
 const initial: Telemetry = { depth: 9.2, speed: 0, clearance: null, blocked: false, stops: 0 }
 
 function App() {
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>('mission')
+  const [visionView, setVisionView] = useState<'python' | 'browser'>('python')
+  const cameraPanel = useRef<HTMLElement>(null)
+  const cameraVisible = useRef(true)
+  const detectorDemand = useRef(false)
+  const pythonDemand = useRef(false)
+  const onDetectorDemand = useCallback((enabled: boolean) => { detectorDemand.current = enabled }, [])
+  const onPythonDemand = useCallback((enabled: boolean) => { pythonDemand.current = enabled }, [])
+  useEffect(() => {
+    const node = cameraPanel.current
+    if (!node || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => { cameraVisible.current = entry.isIntersecting }, { rootMargin: '100px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   const [visionNavigation,setVisionNavigation] = useState(false)
   const [visionEpoch,setVisionEpoch] = useState(0)
   const visionFrame = useRef<VisionFrame | null>(null)
@@ -92,6 +113,7 @@ function App() {
   const [visionError, setVisionError] = useState(false)
   const visionRef = useRef(vision)
   const frameReady = useRef(false)
+  const cameraFrameAt = useRef(-Infinity)
   const lastStats = useRef(-Infinity)
   const capturedFeed = useRef<HTMLCanvasElement>(null)
   const feed = useRef<HTMLCanvasElement>(null)
@@ -120,12 +142,17 @@ function App() {
     const rawCanvas = feed.current
     const enhancedCanvas = enhancedFeed.current
     if (!node || !cameraCanvas || !rawCanvas || !enhancedCanvas) return
+    cameraFrameAt.current = -Infinity
     frameReady.current = false
     lastStats.current = -Infinity
     try {
       return createOcean(
         node,
-        () => settings.current,
+        () => {
+          settings.current.cameraDemand = cameraVisible.current || detectorDemand.current || pythonDemand.current
+          settings.current.cameraBackgroundOnly = !cameraVisible.current && !detectorDemand.current && pythonDemand.current
+          return settings.current
+        },
         setTelemetry,
         cameraCanvas,
         () => { frameReady.current = true; setCameraReady(true) },
@@ -134,7 +161,7 @@ function App() {
           visionFrame.current=null
           try {
             const stats = processCameraFrame(cameraCanvas, rawCanvas, enhancedCanvas, visionRef.current)
-            if(stats) visionFrame.current=capturedFrame
+            if(stats) { visionFrame.current=capturedFrame; cameraFrameAt.current=performance.now() }
             const now = performance.now()
             if (stats && now - lastStats.current >= 500) {
               lastStats.current = now
@@ -164,13 +191,13 @@ function App() {
   useEffect(() => {
     function down(event: KeyboardEvent) {
       if (event.target instanceof HTMLElement && (event.target.matches('input, textarea, select') || event.target.isContentEditable)) return
-      if (event.key.toLowerCase() === 'c' && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (dashboardTab === 'mission' && event.key.toLowerCase() === 'c' && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault()
         if (!event.repeat) requestCollection()
         return
       }
       const command = keys[event.key.toLowerCase()]
-      if (command && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (dashboardTab === 'mission' && command && running && mode === 'manual' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault()
         holdInput(`key:${event.code}`, command)
       }
@@ -189,7 +216,15 @@ function App() {
       window.removeEventListener('blur', stop)
       document.removeEventListener('visibilitychange', stop)
     }
-  }, [running, mode, holdInput, releaseInput, clearInputs, requestCollection])
+  }, [dashboardTab, running, mode, holdInput, releaseInput, clearInputs, requestCollection])
+
+  function switchDashboard(next: DashboardTab) {
+    if (next === dashboardTab) return
+    clearInputs()
+    // Keep the WebGL scene and camera canvases mounted; only change their visibility.
+    setDashboardTab(next)
+    window.scrollTo({top:0,behavior:'auto'})
+  }
 
   function resetScene() {
     setRunning(false)
@@ -201,6 +236,7 @@ function App() {
     setView('orbit')
     setMode('manual')
     setCameraEnabled(true)
+    cameraFrameAt.current = -Infinity
     frameReady.current = false
     lastStats.current = -Infinity
     setCameraReady(false)
@@ -336,9 +372,15 @@ function App() {
           ))}
         </section>
 
-        <div className="workspace compact-workspace">
-          <div className="dashboard-main-stack">
-            <div className="hero-main">
+        <nav className="dashboard-tabs" aria-label="Dashboard sections">
+          <div className="dashboard-tab-list" role="group" aria-label="Dashboard view">
+            {dashboardTabs.map(([id, label]) => <button key={id} type="button" aria-pressed={dashboardTab === id} aria-controls={`dashboard-${id}`} onClick={() => switchDashboard(id)}>{label}</button>)}
+          </div>
+          <div className="dashboard-tab-status"><span className={`status ${running ? 'active' : ''}`}><i />{status}</span>{dashboardTab !== 'mission' && <button type="button" className="tab-run" onClick={toggleRunning}>{running ? 'Pause' : 'Start'}</button>}</div>
+        </nav>
+        {telemetry.threat?.emergency && <button type="button" className="dashboard-threat-alert" onClick={() => switchDashboard('safety')}>Marine safety alert - {telemetry.threat.action} · View protection</button>}
+        <div className="dashboard-page" id="dashboard-mission" hidden={dashboardTab !== 'mission'}>
+          <div className="mission-hero-grid">
             <section className="panel simulation hero-panel">
               <div className="panel-head">
                 <h2>Underwater environment</h2>
@@ -379,7 +421,38 @@ function App() {
               </div>
             </section>
 
-            <div className="hero-controls">
+            <section ref={cameraPanel} className="panel camera-panel full-span-mobile">
+              <div className="panel-head">
+                <h2>Onboard camera</h2>
+                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
+              </div>
+              <canvas ref={capturedFeed} width={640} height={360} hidden aria-hidden="true"/>
+              <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
+                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
+                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
+                  {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
+                  <span className="camera-label">{vision.blur>0?`RAW - BLUR ${vision.blur}`:'RAW'}</span>
+                </div>
+                <div className="camera-screen" hidden={cameraView === 'raw'}>
+                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
+                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
+                  <span className="camera-label">ENHANCED</span>
+                </div>
+              </div>
+              <div className="vision-tabs" role="group" aria-label="Camera output">
+                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
+                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
+                ))}
+              </div>
+              <div className="camera-meta"><span>640 × 360 · Adaptive feed</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '-'}</span></div>
+              <div className="camera-actions">
+                <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
+                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
+                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
+              </div>
+            </section>
+          </div>
+          <div className="mission-controls-grid">
             <section className="panel control movement-panel">
               <div className="panel-head"><h2>Movement</h2></div>
               <div className="control-body">
@@ -437,51 +510,22 @@ function App() {
                 <div className="legend"><span><i className="fish-dot" /> Robotic fish</span><span><i className="waste-dot" /> Debris</span><span><i className="rock-dot" /> Obstacles</span></div>
               </div>
             </section>
-
-            </div>
-            </div>
-          </div>
-          <div className="dashboard-side-stack">
-            <div className="hero-side">
-            <section className="panel camera-panel full-span-mobile">
-              <div className="panel-head">
-                <h2>Onboard camera</h2>
-                <span className={`status ${cameraReady && cameraEnabled ? 'active' : ''}`}><i />{!cameraEnabled ? 'Paused' : cameraReady ? onboardView === 'collection' ? 'Collection view' : 'Forward view' : 'Connecting'}</span>
-              </div>
-              <canvas ref={capturedFeed} width={640} height={360} hidden aria-hidden="true"/>
-              <div className={`vision-frames ${cameraView === 'compare' ? 'is-compare' : ''}`}>
-                <div className="camera-screen" hidden={cameraView === 'enhanced'}>
-                  <canvas ref={feed} width={640} height={360} aria-label="Raw underwater camera frame" />
-                  {!cameraReady && <span className="camera-wait">Waiting for camera frame</span>}
-                  <span className="camera-label">{vision.blur>0?`RAW - BLUR ${vision.blur}`:'RAW'}</span>
-                </div>
-                <div className="camera-screen" hidden={cameraView === 'raw'}>
-                  <canvas ref={enhancedFeed} width={640} height={360} aria-label="Enhanced underwater camera frame" />
-                  {(!cameraReady || visionError) && <span className="camera-wait">{visionError ? 'Enhancement unavailable' : 'Waiting for camera frame'}</span>}
-                  <span className="camera-label">ENHANCED</span>
-                </div>
-              </div>
-              <div className="vision-tabs" role="group" aria-label="Camera output">
-                {(['raw', 'enhanced', 'compare'] as const).map((v) => (
-                  <button key={v} aria-pressed={cameraView === v} onClick={() => setCameraView(v)}>{v === 'raw' ? 'Raw' : v === 'enhanced' ? 'Enhanced' : 'Compare'}</button>
-                ))}
-              </div>
-              <div className="camera-meta"><span>640 × 360 · Adaptive feed</span><span>{visionStats && cameraEnabled && !visionError ? `${visionStats.milliseconds.toFixed(1)} ms` : '-'}</span></div>
-              <div className="camera-actions">
-                <button aria-pressed={!cameraEnabled} onClick={() => { invalidateVision(); setCameraEnabled((v) => !v) }}>{cameraEnabled ? 'Pause feed' : 'Resume feed'}</button>
-                <button disabled={!cameraReady} onClick={() => saveFrame('raw')}>Save raw</button>
-                <button disabled={!cameraReady || visionError} onClick={() => saveFrame('enhanced')}>Save enhanced</button>
-              </div>
-            </section>
             <CollectionPanel data={telemetry.collection} total={sceneCounts.waste} canCollect={canCollect} running={running} onCollect={requestCollection} />
-            </div>
           </div>
         </div>
-        <div className="dashboard-detail-grid" aria-label="Mission controls and analysis">
+        <div className="dashboard-page" id="dashboard-navigation" hidden={dashboardTab !== 'navigation'}>
+          {dashboardTab === 'navigation' && <div className="dashboard-pair-grid navigation-detail-grid">
           <NavigationPanel data={telemetry.navigation} active={running && (mode === 'auto' || !powerOperating)} blocked={telemetry.blocked} visionNavigation={visionNavigation} onSourceChange={changeNavigationSource} />
           <StableWaterQualityPanel samples={telemetry.waterSamples} />
-          <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} key={reset} />
-          <MissionReportPanel key={`${environment}:${reset}`} data={reportData} />
+          </div>}
+        </div>
+        <div className="dashboard-page" id="dashboard-vision" hidden={dashboardTab !== 'vision'}>
+          <div className="vision-subnav" role="group" aria-label="Vision processing view">
+            <button type="button" aria-pressed={visionView === 'python'} onClick={() => setVisionView('python')}>Python system monitor</button>
+            <button type="button" aria-pressed={visionView === 'browser'} onClick={() => setVisionView('browser')}>Browser AI & image settings</button>
+          </div>
+          <div className="dashboard-pair-grid vision-detail-grid" hidden={visionView !== 'browser'}>
+          <StableDetectionPanel source={enhancedFeed} live={cameraReady && cameraEnabled && !visionError} frame={visionFrame} onEvidence={receiveEvidence} onCameraDemand={onDetectorDemand} key={reset} />
           <section className="panel vision-panel">
               <div className="panel-head"><h2>Image processing</h2><span className="sensor-state">{visionError ? 'Unavailable' : !cameraEnabled ? 'Paused' : visionStats ? 'Active' : 'Waiting'}</span></div>
               <div className="control-body">
@@ -511,7 +555,12 @@ function App() {
                 <button className="vision-reset" onClick={() => changeVision(defaultVision)}>Reset enhancement</button>
               </div>
             </section>
-          <div className="dashboard-detail-column">
+          </div>
+          <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} visible={dashboardTab === 'vision' && visionView === 'python'} onCameraDemand={onPythonDemand} frameAt={cameraFrameAt} camera={feed} cameraLive={cameraReady && cameraEnabled} />
+        </div>
+        <div className="dashboard-page" id="dashboard-safety" hidden={dashboardTab !== 'safety'}>
+          {dashboardTab === 'safety' && <div className="dashboard-safety-grid" aria-label="Marine safety">
+            <ThreatPanel data={telemetry.threat} />
             <section className="panel control collision-panel">
               <div className="panel-head"><h2>Collision protection</h2><span className="sensor-state">{telemetry.blocked && running ? 'Blocked' : 'Enabled'}</span></div>
               <div className="control-body safety">
@@ -523,22 +572,20 @@ function App() {
                 <p className="hint" role="status">{telemetry.marine?.waiting ? 'Waiting for marine life to clear' : 'Marine life protection enabled - simulated proximity sensing.'}</p>
               </div>
             </section>
-          </div>
+          </div>}
         </div>
-        <div className="dashboard-safety-grid" aria-label="Marine safety">
-          <ThreatPanel data={telemetry.threat} />
+        <div className="dashboard-page" id="dashboard-statistics" hidden={dashboardTab !== 'statistics'}>
+          {dashboardTab === 'statistics' && <>
+          <MissionReportPanel key={`${environment}:${reset}`} data={reportData} />
+            <MissionStatisticsPanel samples={telemetry.missionLog?.samples} pickups={telemetry.missionLog?.pickups} total={sceneCounts.waste} running={reportData.running} />
+          </>}
         </div>
-
-        <PythonBackendPanel key={`${environment}:${reset}`} telemetry={telemetry} environment={environment} total={sceneCounts.waste} camera={feed} cameraLive={cameraReady && cameraEnabled} />
-
-        <MissionStatisticsPanel samples={telemetry.missionLog?.samples} pickups={telemetry.missionLog?.pickups} total={sceneCounts.waste} running={reportData.running} />
 
         <footer className="project-footer">
           <div className="footer-project">
             <strong>RoboFish - 5th Semester PBL Project</strong>
             <span>Dayananda Sagar Academy of Technology and Management (DSATM)</span>
             <span>Department of CSE (Artificial Intelligence) - Computer Vision (BCA506)</span>
-            <span className="footer-meta">Academic term · 5th Semester</span>
           </div>
           <div className="footer-team">
             <strong>Team members</strong>

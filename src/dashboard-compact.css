@@ -1,0 +1,72 @@
+/* Update 36: show one focused workspace at a time, without remounting the ocean. */
+.dashboard-page[hidden] { display:none !important; }
+.dashboard-page { min-width:0; }
+.dashboard-tabs { position:sticky; top:0; z-index:5; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px; margin:0 0 14px; border:1px solid #29404a; border-radius:12px; background:#0c202a; }
+.dashboard-tab-list { display:flex; align-items:center; flex-wrap:wrap; gap:5px; min-width:0; }
+.dashboard-tab-list button,.tab-run { border:1px solid transparent; border-radius:8px; background:transparent; color:#aec4cb; font-weight:600; font-size:13px; padding:9px 12px; min-height:40px; white-space:nowrap; }
+.dashboard-tab-list button[aria-pressed=true] { background:#1a4147; border-color:#72c7ba; color:#a1f4e6; }
+.dashboard-tab-list button:hover { background:#17313b; }
+.dashboard-tab-list button[aria-pressed=true]:hover { background:#1a4147; }
+.dashboard-tab-status { display:flex; align-items:center; gap:8px; min-width:0; }
+.dashboard-tab-status .status { white-space:normal; font-size:11px; text-align:right; }
+.tab-run { background:#76ddcd; border-color:#76ddcd; color:#092d32; }
+.dashboard-threat-alert { display:block; width:100%; border:1px solid #945852; border-radius:9px; color:#ffb2a8; background:#30252a; text-align:left; font-size:13px; padding:9px 13px; margin:0 0 14px; }
+.mission-hero-grid,.mission-controls-grid,.dashboard-pair-grid { display:grid; align-items:start; gap:14px; min-width:0; }
+.mission-hero-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
+.mission-controls-grid { grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:14px; }
+.dashboard-pair-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.navigation-detail-grid { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); }
+.mission-hero-grid > .panel,.mission-controls-grid > .panel,.dashboard-pair-grid > .panel,.dashboard-safety-grid > .panel { min-width:0; min-height:0; height:auto; align-self:start; }
+.dashboard-page .panel-head { min-height:48px; padding:12px 14px; }
+.dashboard-page .control-body { padding:0 14px 14px; }
+.mission-hero-grid .viewport-large { height:clamp(330px,calc(18.75vw + 100px),410px); }
+.mission-hero-grid .vision-tabs { padding:10px 13px 0; }
+.mission-hero-grid .camera-meta { padding:8px 13px 0; }
+.mission-hero-grid .camera-actions { padding:8px 13px 13px; }
+.mission-controls-grid .drive-grid button { min-height:58px; }
+.mission-controls-grid .cruise-hint { min-height:0; }
+.mission-controls-grid .environment-presets button { padding-inline:4px; }
+.dashboard-pair-grid .detection-body .vision-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); padding:0; }
+.navigation-detail-grid .nav-map svg { max-height:285px; }
+.dashboard-page .dashboard-safety-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr); align-items:start; margin-top:0; }
+.dashboard-page .dashboard-safety-grid .threat-stats { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.dashboard-page .dashboard-safety-grid .threat-action,.dashboard-page .dashboard-safety-grid .defence-status { height:auto; }
+.dashboard-page .dashboard-safety-grid .threat-events { min-height:0; }
+.dashboard-page .python-monitor-grid { align-items:start; }
+.dashboard-page .python-monitor-card { height:auto; }
+.dashboard-page .python-decision { margin-top:4px; }
+.python-advanced { margin-top:12px; border:1px solid #29404a; border-radius:9px; }
+.python-advanced summary { cursor:pointer; font-size:13px; font-weight:600; padding:12px; color:#a1e4d7; }
+.python-advanced > .python-monitor-grid,.python-advanced > .python-event-log { margin:0 10px 10px; }
+.dashboard-page .report-panel > .control-body > .report-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.dashboard-page .report-panel .replay-content { max-width:800px; margin-inline:auto; }
+.dashboard-page .mission-statistics { margin-top:18px; }
+.dashboard-page .statistics-wait { min-height:70px; padding:18px; color:#a5bbc2; font-size:13px; text-align:center; }
+.dashboard-page .statistics-card { min-height:260px; }
+.dashboard-page .statistics-legend { min-height:54px; }
+.app-shell .project-footer { margin-top:20px; padding-top:18px; }
+@media(max-width:1100px) {
+  .dashboard-tabs { flex-wrap:wrap; }
+  .dashboard-tab-status { margin-left:auto; }
+  .mission-controls-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .mission-hero-grid { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); }
+  .dashboard-page .dashboard-safety-grid .threat-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:760px) {
+  .dashboard-tabs { position:static; padding:6px; margin-bottom:12px; gap:6px; }
+  .dashboard-tab-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
+  .dashboard-tab-list button { white-space:normal; padding:6px 5px; font-size:12px; min-height:42px; }
+  .dashboard-tab-list button:last-child { grid-column:1/-1; }
+  .dashboard-tab-status { margin-left:0; width:100%; justify-content:space-between; }
+  .mission-hero-grid,.mission-controls-grid,.dashboard-pair-grid,.dashboard-page .dashboard-safety-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .mission-controls-grid { margin-top:12px; }
+  .mission-hero-grid .viewport-large { height:clamp(330px,50vh,470px); }
+  .dashboard-page .report-panel > .control-body > .report-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .dashboard-page .dashboard-safety-grid .threat-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.dashboard-pair-grid[hidden] { display:none !important; }
+.vision-subnav { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+.vision-subnav button { min-height:40px; padding:8px 13px; border:1px solid #385762; border-radius:9px; background:#132d37; color:#d0e1e5; font-size:13px; font-weight:600; }
+.vision-subnav button[aria-pressed=true] { background:#1a4147; color:#a1f4e6; border-color:#72c7ba; }
+.vision-subnav + .vision-detail-grid[hidden] + .python-monitor { margin-top:0; }
+@media(max-width:760px) { .vision-subnav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .vision-subnav button { padding:6px; white-space:normal; font-size:12px; } }

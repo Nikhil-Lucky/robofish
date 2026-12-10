@@ -4,7 +4,7 @@ import type { Telemetry } from './ocean'
 import type { EnvironmentId } from './environments'
 import './backend-layout.css'
 
-type Props = { telemetry: Telemetry; environment: EnvironmentId; total: number; camera: RefObject<HTMLCanvasElement | null>; cameraLive: boolean }
+type Props = { telemetry: Telemetry; environment: EnvironmentId; total: number; camera: RefObject<HTMLCanvasElement | null>; cameraLive: boolean; frameAt:RefObject<number>; visible:boolean; onCameraDemand:(enabled:boolean)=>void }
 type Detection = { x:number; y:number; w:number; h:number; label:string; score:number; candidate:boolean }
 type Stage = { name:string; detail:string; elapsed_ms:number; duration_ms?:number; outcome?:string }
 type Analysis = { request_id:string; timestamp:string; elapsed_ms:number; risk:string; advisory:string; completion:number; items_per_minute:number; model_status:string; runtime?:{python:string;opencv:string;device:string}; water?:{ph:number|null;turbidity:number|null;temperature:number|null;oxygen:number|null}; image:null|{width:number;height:number;image_ms:number;inference_ms:number;model_status:string;detections:Detection[];preview_jpeg?:string|null;preview_ms?:number;inference_pipeline_ms?:number;raw_edge_energy:number;enhanced_edge_energy:number}; stages:Stage[] }
@@ -15,10 +15,10 @@ const endpoint = import.meta.env.DEV ? '/robofish-api' : configured?.startsWith(
 const remote = !import.meta.env.DEV && Boolean(endpoint)
 const interval = remote ? 8000 : 4000
 
-function reading({telemetry:t,environment,total,camera,cameraLive}:Props) {
+function reading({telemetry:t,environment,total,camera,cameraLive,frameAt}:Props) {
   const w=t.waterSamples?.at(-1), threat=t.threat
   const canvas=camera.current
-  const frame=cameraLive && canvas && canvas.width>0 && canvas.height>0 ? canvas.toDataURL('image/jpeg',.65).split(',')[1] : undefined
+  const frame=cameraLive && performance.now()-frameAt.current < 2500 && canvas && canvas.width>0 && canvas.height>0 ? canvas.toDataURL('image/jpeg',.65).split(',')[1] : undefined
   return {environment,seconds:t.missionSeconds??0,depth:t.depth,speed:Math.max(0,t.speed),collected:t.collection?.collected.length??0,total,battery:Math.max(0,Math.min(100,t.power?.percent??100)),hull:Math.max(0,Math.min(100,threat?.health??100)),nearest:threat?.nearest??null,closing_speed:threat?.approachSpeed??0,impact_seconds:threat?.impactSeconds??null,nearby:threat?.nearby??0,ph:w?.ph??null,turbidity:w?.turbidity??null,temperature:w?.temperature??null,oxygen:w?.oxygen??null,frame}
 }
 
@@ -29,6 +29,8 @@ export default function PythonBackendPanel(props:Props) {
   const latest=useRef(props)
   useEffect(()=>{latest.current=props},[props])
   const [enabled,setEnabled]=useState(false)
+  const {onCameraDemand,visible}=props
+  useEffect(()=>{onCameraDemand(enabled && Boolean(endpoint));return ()=>onCameraDemand(false)},[enabled,onCameraDemand])
   const [result,setResult]=useState<Analysis|null>(null)
   const [exchange,setExchange]=useState<Exchange|null>(null)
   const [status,setStatus]=useState('Standby')
@@ -70,7 +72,7 @@ export default function PythonBackendPanel(props:Props) {
       }catch(e){retryDelay=remote?15000:interval;if(!stopped){const message=e instanceof Error?e.message:'Connection failed';setStatus('Unavailable');setError(message);setCounts(old=>({...old,failed:old.failed+1}));log(`POST /analyze failed · ${message}`,true)}}
       finally{clearTimeout(timeout);if(!stopped){setPending(false);timer=setTimeout(tick,retryDelay)}}
     }
-    void tick()
+    timer=setTimeout(tick,200)
     return ()=>{stopped=true;controller?.abort();if(timer)clearTimeout(timer)}
   },[enabled])
   const state=!endpoint?'Not configured':enabled?status:'Standby'
@@ -78,6 +80,7 @@ export default function PythonBackendPanel(props:Props) {
   const inferenceReady=image?.model_status==='ready'
   const preview=image?.preview_jpeg
   const source=exchange?.input
+  if(!visible)return null
   return <section className="panel control python-backend-panel python-monitor" aria-label="Live Python system monitor">
     <div className="panel-head python-monitor-heading"><div><h2>Live Python system monitor</h2><p className="hint">FastAPI · OpenCV · YOLOX Nano · ONNX Runtime CPU</p></div><span className={`status ${enabled&&state==='Connected'?'active':''}`}><i/>{state}{enabled&&pending?' · Processing':''}</span></div>
     <div className="control-body backend-body">
@@ -91,7 +94,7 @@ export default function PythonBackendPanel(props:Props) {
         <div><span>Detected objects</span><strong>{inferenceReady?image.detections.length:'-'}</strong></div>
         <div><span>Successful / failed requests</span><strong>{counts.success} / {counts.failed}</strong></div>
       </div>
-      <div className="python-monitor-grid">
+      {result && <><div className="python-monitor-grid">
         <article className="python-monitor-card">
           <h3>Python camera & detections</h3>
           <div className="python-preview" style={{aspectRatio:image?`${image.width} / ${image.height}`:'16 / 9'}}>
@@ -109,6 +112,10 @@ export default function PythonBackendPanel(props:Props) {
           <div className="python-stage-list">{result?.stages.length?result.stages.map((stage,i)=><div className="python-stage" key={`${i}:${stage.name}`}><span className="python-stage-index">{i+1}</span><div><strong>{stage.name}</strong><p>{stage.detail}</p></div><span className="python-stage-time">{stage.duration_ms==null?'Timing unavailable':milliseconds(stage.duration_ms)}<small>{stage.outcome??'reported'}</small></span></div>):<p className="hint">No stages received yet.</p>}</div>
           <div className="python-decision"><span>Python navigation advisory</span><strong>{result?.advisory??'-'}</strong><p className="hint">The simulation's browser safety controller remains authoritative.</p></div>
         </article>
+      </div>
+      <details className="python-advanced">
+        <summary>API details & activity log</summary>
+        <div className="python-monitor-grid">
         <article className="python-monitor-card">
           <h3>API request & sensor data</h3>
           <div className="python-data-row"><span>Request</span><strong>POST /analyze</strong></div>
@@ -130,8 +137,11 @@ export default function PythonBackendPanel(props:Props) {
           <p className="hint">Latest 24 actual requests and failures in this browser session.</p>
           <div className="python-event-log" role="log" aria-live="off">{events.length?events.map(event=><div key={event.id} className={event.failed?'backend-error':''}><time>{new Date(event.time).toLocaleTimeString()}</time><span>{event.message}</span></div>):<p className="hint">No activity yet.</p>}</div>
         </article>
-      </div>
-      <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':`Sends virtual telemetry and a compressed camera frame about every ${interval/1000} seconds after each response. Processing pauses in hidden tabs.${remote?' Hosted service may sleep between sessions.':''}`} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Request payloads and images are not stored in the log.</p>
+        </div>
+      </details></>}
+      {!result && <p className="hint">{enabled ? "Waiting for the first backend response. The cloud service may be waking up." : "Start Python processing to view live camera inference, processing stages and API activity."}</p>}
+      {!result && events.length > 0 && <details className="python-advanced"><summary>API activity ({events.length})</summary><div className="python-event-log" role="log" aria-live="off">{events.map(event=><div key={event.id} className={event.failed?'backend-error':''}><time>{new Date(event.time).toLocaleTimeString()}</time><span>{event.message}</span></div>)}</div></details>}
+      <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':`Sends virtual telemetry and a compressed camera frame about every ${interval/1000} seconds after each response. Processing pauses when the browser page is hidden.${remote?' Hosted service may sleep between sessions.':''}`} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Detailed request data is under API details.</p>
     </div>
   </section>
 }

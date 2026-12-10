@@ -5,9 +5,9 @@ import type { Scan, DetectorModel } from './detection'
 import { matchWaste, isFresh } from './visionNavigation'
 import type { VisionFrame, VisionEvidence } from './visionNavigation'
 
-type Props = { source: RefObject<HTMLCanvasElement | null>; live: boolean; frame: RefObject<VisionFrame | null>; onEvidence: (value: VisionEvidence | null)=>void }
+type Props = { source: RefObject<HTMLCanvasElement | null>; live: boolean; frame: RefObject<VisionFrame | null>; onEvidence: (value: VisionEvidence | null)=>void; onCameraDemand: (enabled:boolean)=>void }
 type Status = 'Off'|'Loading'|'Ready'|'Scanning'|'Error'
-export default function DetectionPanel({source,live,frame,onEvidence}:Props) {
+export default function DetectionPanel({source,live,frame,onEvidence,onCameraDemand}:Props) {
   const [model,setModel]=useState<DetectorModel>('coco')
   const [enabled,setEnabled]=useState(false)
   const [status,setStatus]=useState<Status>('Off')
@@ -20,6 +20,7 @@ export default function DetectionPanel({source,live,frame,onEvidence}:Props) {
   const output=useRef<HTMLCanvasElement>(null)
   const options=useRef({live,threshold,photo})
   useEffect(()=>{options.current={live,threshold,photo}},[live,threshold,photo])
+  useEffect(()=>{onCameraDemand(enabled && !photo);return ()=>onCameraDemand(false)},[enabled,photo,onCameraDemand])
   useEffect(()=>{
     if(!enabled) return
     const worker=new Worker(new URL('./detector.worker.ts',import.meta.url),{type:'module'})
