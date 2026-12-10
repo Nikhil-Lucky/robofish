@@ -11,11 +11,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict
 from .processor import process_image, model_status
+from .public_guard import PublicGuard
 from cv2 import __version__ as _opencv_version
 
 
-app=FastAPI(title='RoboFish Python Service',version='1.2')
+app=FastAPI(title='RoboFish Python Service',version='1.3')
 origins=[x.strip() for x in os.getenv('ROBOFISH_ORIGINS','').split(',') if x.strip()]
+public=os.getenv('ROBOFISH_PUBLIC','0')=='1'
+app.add_middleware(PublicGuard,origins=origins,public=public)
 if origins:
     app.add_middleware(CORSMiddleware,allow_origins=origins,allow_methods=['GET','POST'],allow_headers=['Content-Type'])
 slots=BoundedSemaphore(1)

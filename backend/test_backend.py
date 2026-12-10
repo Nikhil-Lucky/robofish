@@ -53,4 +53,32 @@ class BackendTests(unittest.TestCase):
     def test_decoder(self):
         a=np.zeros((1,3549,85),np.float32); a[0,52*20+20,:4]=[.5,.5,2,2]; a[0,52*20+20,4]=.9; a[0,52*20+20,5+39]=.9
         r=decode_yolox(a,416,416); self.assertEqual(len(r),1); self.assertEqual(r[0]['label'],'bottle'); self.assertTrue(r[0]['candidate'])
+
+class PublicGuardTests(unittest.TestCase):
+    def test_body_and_type_limits(self):
+        client=TestClient(app)
+        self.assertEqual(client.post('/analyze',content=b'x'*500001,headers={'Content-Type':'application/json'}).status_code,413)
+        self.assertEqual(client.post('/analyze',content='x',headers={'Content-Type':'text/plain'}).status_code,415)
+        self.assertEqual(client.post('/analyze',content=iter([b'x'*250001,b'x'*250001]),headers={'Content-Type':'application/json'}).status_code,413)
+    def test_public_limits_and_cors(self):
+        from fastapi import FastAPI
+        from fastapi.middleware.cors import CORSMiddleware
+        from backend.public_guard import PublicGuard
+        demo=FastAPI()
+        @demo.post('/analyze')
+        def analyze(data:dict): return data
+        origin='https://robofish.vercel.app'
+        demo.add_middleware(PublicGuard,origins=[origin],public=True)
+        demo.add_middleware(CORSMiddleware,allow_origins=[origin],allow_methods=['POST'],allow_headers=['Content-Type'])
+        client=TestClient(demo)
+        self.assertEqual(client.post('/analyze',json={},headers={'Origin':'https://wrong.example'}).status_code,403)
+        self.assertEqual(client.options('/analyze',headers={'Origin':origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'}).status_code,200)
+        for _ in range(3):
+            response=client.post('/analyze',json={},headers={'Origin':origin})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['access-control-allow-origin'],origin)
+        response=client.post('/analyze',json={},headers={'Origin':origin})
+        self.assertEqual(response.status_code,429)
+        self.assertEqual(response.headers['access-control-allow-origin'],origin)
+
 if __name__=='__main__': unittest.main()

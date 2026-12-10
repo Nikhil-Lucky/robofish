@@ -11,7 +11,9 @@ type Analysis = { request_id:string; timestamp:string; elapsed_ms:number; risk:s
 type Event = { id:number; time:number; message:string; failed:boolean }
 type Exchange = { roundTrip:number; bytes:number; responseBytes:number; status:number; input:Omit<ReturnType<typeof reading>,'frame'>; sentFrame:boolean }
 const configured = (import.meta.env.VITE_ROBOFISH_API_URL as string | undefined)?.trim().replace(/\/+$/, '')
-const endpoint = configured || (import.meta.env.DEV ? '/robofish-api' : '')
+const endpoint = import.meta.env.DEV ? '/robofish-api' : configured?.startsWith('https://') ? configured : ''
+const remote = !import.meta.env.DEV && Boolean(endpoint)
+const interval = remote ? 8000 : 4000
 
 function reading({telemetry:t,environment,total,camera,cameraLive}:Props) {
   const w=t.waterSamples?.at(-1), threat=t.threat
@@ -44,17 +46,18 @@ export default function PythonBackendPanel(props:Props) {
     }
     async function tick(){
       if(stopped)return
-      if(document.hidden){timer=setTimeout(tick,4000);return}
+      if(document.hidden){timer=setTimeout(tick,interval);return}
       controller=new AbortController()
-      const timeout=setTimeout(()=>controller?.abort(),20000)
+      const timeout=setTimeout(()=>controller?.abort(),remote?90000:20000)
       setPending(true)
       const started=performance.now()
+      let retryDelay=interval
       try{
         const {frame,...input}=reading(latest.current)
         const body=JSON.stringify({...input,frame})
         const bytes=new TextEncoder().encode(body).byteLength
         const response=await fetch(`${endpoint}/analyze`,{method:'POST',headers:{'Content-Type':'application/json'},body,signal:controller.signal})
-        if(!response.ok)throw new Error(`HTTP ${response.status}`)
+        if(!response.ok)throw new Error(`HTTP ${response.status}${response.status===429||response.status===503?' · service busy':''}`)
         const raw=await response.text()
         const payload=JSON.parse(raw) as Analysis
         if(!payload.request_id||!Array.isArray(payload.stages)||!Number.isFinite(payload.elapsed_ms))throw new Error('Invalid backend response')
@@ -64,8 +67,8 @@ export default function PythonBackendPanel(props:Props) {
           setCounts(old=>({...old,success:old.success+1}));setStatus('Connected');setError('')
           log(`POST /analyze · HTTP ${response.status} · ${format(roundTrip)} ms client round trip · ${payload.risk} risk`)
         }
-      }catch(e){if(!stopped){const message=e instanceof Error?e.message:'Connection failed';setStatus('Unavailable');setError(message);setCounts(old=>({...old,failed:old.failed+1}));log(`POST /analyze failed · ${message}`,true)}}
-      finally{clearTimeout(timeout);if(!stopped){setPending(false);timer=setTimeout(tick,4000)}}
+      }catch(e){retryDelay=remote?15000:interval;if(!stopped){const message=e instanceof Error?e.message:'Connection failed';setStatus('Unavailable');setError(message);setCounts(old=>({...old,failed:old.failed+1}));log(`POST /analyze failed · ${message}`,true)}}
+      finally{clearTimeout(timeout);if(!stopped){setPending(false);timer=setTimeout(tick,retryDelay)}}
     }
     void tick()
     return ()=>{stopped=true;controller?.abort();if(timer)clearTimeout(timer)}
@@ -78,8 +81,8 @@ export default function PythonBackendPanel(props:Props) {
   return <section className="panel control python-backend-panel python-monitor" aria-label="Live Python system monitor">
     <div className="panel-head python-monitor-heading"><div><h2>Live Python system monitor</h2><p className="hint">FastAPI · OpenCV · YOLOX Nano · ONNX Runtime CPU</p></div><span className={`status ${enabled&&state==='Connected'?'active':''}`}><i/>{state}{enabled&&pending?' · Processing':''}</span></div>
     <div className="control-body backend-body">
-      <div className="python-monitor-actions"><button type="button" className="vision-reset" disabled={!endpoint} onClick={()=>{setEnabled(v=>!v);setPending(false);setStatus(enabled?'Standby':'Connecting');setError('')}}>{enabled?'Stop Python processing':'Start Python processing'}</button><button type="button" className="vision-reset" onClick={()=>setEvents([])} disabled={!events.length}>Clear activity log</button><span className="hint">{result?`Last response ${new Date(result.timestamp).toLocaleTimeString()}${!enabled||status!=='Connected'?' · retained result':''}`:'Awaiting first response'}</span></div>
-      {error&&<p className="hint backend-error" role="status">{error}. Check the Python service. Browser control remains available.</p>}
+      <div className="python-monitor-actions"><button type="button" className="vision-reset" disabled={!endpoint} onClick={()=>{setEnabled(v=>!v);setPending(false);setStatus(enabled?'Standby':remote?'Connecting / waking backend':'Connecting');setError('')}}>{enabled?'Stop Python processing':'Start Python processing'}</button><button type="button" className="vision-reset" onClick={()=>setEvents([])} disabled={!events.length}>Clear activity log</button><span className="hint">{result?`Last response ${new Date(result.timestamp).toLocaleTimeString()}${!enabled||status!=='Connected'?' · retained result':''}`:'Awaiting first response'}</span></div>
+      {error&&<p className="hint backend-error" role="status">{error}. Check the Python service. A free hosted service may be waking up; automatic retry is enabled. Browser control remains available.</p>}
       <div className="backend-metrics python-monitor-metrics">
         <div><span>API processing</span><strong>{milliseconds(result?.elapsed_ms)}</strong></div>
         <div><span>Client round trip</span><strong>{milliseconds(exchange?.roundTrip)}</strong></div>
@@ -128,7 +131,7 @@ export default function PythonBackendPanel(props:Props) {
           <div className="python-event-log" role="log" aria-live="off">{events.length?events.map(event=><div key={event.id} className={event.failed?'backend-error':''}><time>{new Date(event.time).toLocaleTimeString()}</time><span>{event.message}</span></div>):<p className="hint">No activity yet.</p>}</div>
         </article>
       </div>
-      <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':'Sends virtual telemetry and a compressed camera frame about every 4 seconds after each response. Processing pauses in hidden tabs.'} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Request payloads and images are not stored in the log.</p>
+      <p className="hint">{!endpoint?'Configure VITE_ROBOFISH_API_URL for the deployed backend.':`Sends virtual telemetry and a compressed camera frame about every ${interval/1000} seconds after each response. Processing pauses in hidden tabs.${remote?' Hosted service may sleep between sessions.':''}`} No webcam or physical sensor input. Displayed results are the last successful response; the activity log records failures separately. Request payloads and images are not stored in the log.</p>
     </div>
   </section>
 }

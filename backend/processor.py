@@ -101,7 +101,7 @@ def infer(frame):
         if _session is None:
             try:
                 import onnxruntime as ort
-                options=ort.SessionOptions(); options.intra_op_num_threads=2; options.inter_op_num_threads=1
+                options=ort.SessionOptions(); options.intra_op_num_threads=1; options.inter_op_num_threads=1
                 _session=ort.InferenceSession(str(MODEL_PATH),sess_options=options,providers=['CPUExecutionProvider'])
             except Exception:
                 _failure=True
