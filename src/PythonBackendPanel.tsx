@@ -136,11 +136,15 @@ export default function PythonBackendPanel(props:Props) {
           </details>
           <p className="hint">Overlay labels are projected simulator objects, not YOLO classifications. COCO predictions are unverified. Edge energy raw / enhanced: {format(image?.raw_edge_energy)} / {format(image?.enhanced_edge_energy)}.</p>
         </article>
-        <article className="python-monitor-card">
+        <article className="python-monitor-card python-pipeline-compact">
           <h3>Python processing pipeline</h3>
-          <p className="hint">Measured stages from the latest API response, not animated or invented logs.</p>
-          <div className="python-stage-list">{result?.stages.length?result.stages.map((stage,i)=><div className="python-stage" key={`${i}:${stage.name}`}><span className="python-stage-index">{i+1}</span><div><strong>{stage.name}</strong><p>{stage.detail}</p></div><span className="python-stage-time">{stage.duration_ms==null?(Number.isFinite(stage.elapsed_ms)?`${milliseconds(stage.elapsed_ms)} elapsed`:'Not reported'):milliseconds(stage.duration_ms)}<small>{stage.outcome??'reported'}</small></span></div>):<p className="hint">No stages received yet.</p>}</div>
-          <div className="python-decision"><span>Python navigation advisory</span><strong>{result?.advisory??'-'}</strong><p className="hint">The simulation's browser safety controller remains authoritative.</p></div>
+          <table className="python-pipeline-table">
+            <thead><tr><th scope="col">Stage</th><th scope="col">Time (ms)</th></tr></thead>
+            <tbody>{result.stages.map((stage,i)=><tr key={`${i}:${stage.name}`}><th scope="row">{stage.name}{stage.outcome&&stage.outcome!=='complete'&&<span className="python-stage-exception">{stage.outcome}</span>}</th><td>{stage.duration_ms==null?(Number.isFinite(stage.elapsed_ms)?`${milliseconds(stage.elapsed_ms)} elapsed`:'-'):format(stage.duration_ms,stage.duration_ms<1?2:1)}</td></tr>)}</tbody>
+          </table>
+          <div className="python-advisory-compact"><span>Navigation advisory</span><strong>{result.advisory}</strong></div>
+          <p className="hint">Browser safety controls remain authoritative.</p>
+          <details className="vision-settings-details python-pipeline-details"><summary>Stage details</summary><dl>{result.stages.map((stage,i)=><div key={`${i}:${stage.name}`}><dt>{stage.name}</dt><dd>{stage.detail}</dd></div>)}</dl></details>
         </article>
       </div>
       <details className="python-advanced">

@@ -140,3 +140,25 @@
 .dashboard-page .python-preview { width:100%;max-width:640px; margin-inline:auto; }
 .dashboard-page .python-frame-caption { text-align:center; margin:0; font-size:12px; }
 .dashboard-page .python-preview svg text { font-size:11px; stroke-width:2px; }
+
+
+/* Update 40: measured pipeline as a compact table, without repeated tiles or status text. */
+.dashboard-page .python-pipeline-compact { gap:10px; min-height:0; align-self:start; }
+.python-pipeline-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; }
+.python-pipeline-table th,.python-pipeline-table td { padding:9px 0; border-bottom:1px solid #29404a; vertical-align:middle; text-align:left; overflow-wrap:anywhere; }
+.python-pipeline-table thead th { color:#a5bbc2; font-size:11px; font-weight:500; padding:4px 0 8px; }
+.python-pipeline-table th:first-child { padding-right:10px; width:72%; }
+.python-pipeline-table th:last-child,.python-pipeline-table td:last-child { text-align:right; }
+.python-pipeline-table tbody th { color:#e1f0f1; font-weight:500; }
+.python-pipeline-table td { color:#a1f4e6; font-variant-numeric:tabular-nums; }
+.python-stage-exception { display:block; font-size:11px; font-weight:400; color:#ffca99; margin-top:2px; }
+.python-advisory-compact { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:5px 12px; font-size:12px; padding:3px 0; }
+.python-advisory-compact span { color:#a5bbc2; }
+.python-advisory-compact strong { color:#a1f4e6; overflow-wrap:anywhere; }
+.dashboard-page .python-pipeline-details { margin-top:0; }
+.python-pipeline-details dl { display:grid; gap:8px; font-size:12px; }
+.python-pipeline-details dl>div { border-bottom:1px solid #29404a; padding-bottom:6px; }
+.python-pipeline-details dl>div:last-child { border-bottom:0; padding-bottom:0; }
+.python-pipeline-details dt { color:#e1f0f1; font-weight:500; }
+.python-pipeline-details dd { margin:3px 0 0; color:#a5bbc2; overflow-wrap:anywhere; }
+@media(max-width:760px) { .python-pipeline-table th:first-child { width:67%; } }
